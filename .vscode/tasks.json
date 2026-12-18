@@ -1,0 +1,38 @@
+{
+  // Kiln must be built from the repo root with the Makefile (it links against LLVM).
+  // Run them from Terminal > Run Task (or Run Build Task).
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Kiln: build",
+      "type": "shell",
+      "command": "make",
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": { "base": "$gcc", "fileLocation": ["relative", "${workspaceFolder}"] }
+    },
+    {
+      "label": "Kiln: test",
+      "type": "shell",
+      "command": "make test",
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "test",
+      "problemMatcher": { "base": "$gcc", "fileLocation": ["relative", "${workspaceFolder}/test"] }
+    },
+    {
+      "label": "Kiln: asan",
+      "type": "shell",
+      "command": "make asan",
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "test",
+      "problemMatcher": { "base": "$gcc", "fileLocation": ["relative", "${workspaceFolder}/test"] }
+    },
+    {
+      "label": "Kiln: compile_commands.json",
+      "type": "shell",
+      "command": "make compdb",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    }
+  ]
+}
