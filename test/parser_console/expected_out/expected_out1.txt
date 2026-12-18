@@ -1,1 +1,1 @@
-Syntax error (6, 10): expected ';' at end of statement.
+Syntax error (6, 9): expected ';' at end of statement.

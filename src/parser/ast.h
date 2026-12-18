@@ -32,7 +32,10 @@ keyword
      | "int" expression
 
 expression
-    -> equality
+    -> assignment
+
+assignment
+    -> equality ( "=" assignment )?
 
 equality
     -> comparison
@@ -41,7 +44,7 @@ comparison
     -> term
 
 term
-    -> factor ( ("+") factor )*
+    -> factor ( "+" factor )*
 
 factor
     -> unary
@@ -193,6 +196,10 @@ typedef struct program {
 
     function_list_t function_list;
 
+    // syntax and lexer errors found while building this AST; the program is
+    // invalid if this isn't 0, even when no AST_ERROR node was created
+    int syntax_error_count;
+
 } program_t;
 
 
@@ -236,6 +243,12 @@ typedef struct ast_node {
         primary_t primary;
 
     } as;
+
+    // where the node starts in the source (1-based), or 0 if unknown.
+    // Set for functions (their name), keywords, primaries and binary
+    // expressions (their left operand).
+    int line;
+    int column;
 
 } ast_node_t;
 
