@@ -18,7 +18,6 @@ entry:
   br i1 true, label %then, label %end
 
 then:                                             ; preds = %entry
-  %load_var = load i32, ptr %x, align 4
   %calltmp = call i32 @func()
   store i32 %calltmp, ptr %x, align 4
   br label %end
@@ -30,6 +29,6 @@ then1:                                            ; preds = %end
   ret i32 1
 
 end2:                                             ; preds = %end
-  %load_var3 = load i32, ptr %x, align 4
-  ret i32 %load_var3
+  %load_var = load i32, ptr %x, align 4
+  ret i32 %load_var
 }
