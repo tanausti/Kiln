@@ -13,3 +13,17 @@ test/lexer_tokens/lexer_tokens_test
 test/lexer_console/lexer_console_test
 
 *.dSYM/
+
+# Build outputs (keep the placeholder dirs)
+build/*
+!build/.gitkeep
+bin/*
+!bin/.gitkeep
+
+# Files written by the test suites
+test/*/actual_out/*
+!test/*/actual_out/.gitkeep
+
+# clangd
+compile_commands.json
+.cache/
