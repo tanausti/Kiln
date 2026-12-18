@@ -60,6 +60,7 @@ void print_ast_child(FILE* out, ast_node_t ast, int indent_level){
 			}
 		case AST_ERROR:
 			{
+				indent(out, indent_level);
 				fprintf(out, "-error_node\n");
 				break;
 			}

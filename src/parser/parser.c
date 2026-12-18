@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <limits.h>
 #include "token_stack.h"
 #include "print_ast.h"
 #include "parser.h"
@@ -13,14 +14,42 @@
 #define DEFAULT_NODE_CAPACITY 10000
 
 
+// number of syntax errors (and lexer errors) found by the current build_ast() call
+static int syntax_error_count = 0;
+
+
+static void syntax_error(token_stack_node_t** curr, char* error_message);
+static void skip_to_next_function(token_stack_node_t** curr);
+static ast_node_t make_binary_expression_node(ast_node_t left, char operator, ast_node_t right);
+static void free_token_stack(token_stack_node_t* curr);
+
+
 //pop tokens off the stack and use them to build the AST
 ast_node_t build_ast(FILE* cF){
 
 	pos_t lc = {1,1};
 
+	syntax_error_count = 0;
+
 	token_stack_node_t* top_node = token_stack(cF, &lc);
 
+	//the lexer has already reported its own errors, but they still make the program invalid
+	for(token_stack_node_t* node = top_node; node != NULL; node = node->next){
+
+		if(node->token->type == TOK_ERROR){
+
+			syntax_error_count++;
+
+		}
+
+	}
+
 	ast_node_t ast = parse_program_node(&top_node);
+
+	ast.as.program.syntax_error_count = syntax_error_count;
+
+	//only the EOF token should be left, but free whatever remains
+	free_token_stack(top_node);
 
 	return ast;
 
@@ -44,9 +73,24 @@ function_list_t parse_function_list(token_stack_node_t** curr){
 	function_list_t function_list = (function_list_t){init_vector_tree()};
 
 
-	while(!match_token(curr, 1, TOK_EOF) && check_token(curr, TOK_INT_TYPE)){
+	//the EOF token is never popped, so the rest of the parser can always look at the current token
+	while(!check_token(curr, TOK_EOF)){
 
-		ast_node_t function_node = parse_function_node(curr);
+		ast_node_t function_node;
+
+		if(check_token(curr, TOK_INT_TYPE)){
+
+			function_node = parse_function_node(curr);
+
+		}
+		else{
+
+			syntax_error(curr, "expected function definition.");
+			skip_to_next_function(curr);
+			function_node = init_error_node();
+
+		}
+
 		vec_tree_add_right_child(&function_list.vector_tree, function_node);
 
 	}
@@ -64,6 +108,11 @@ ast_node_t parse_function_node(token_stack_node_t** curr){
 	function_prototype_t function_prototype;
 	statement_list_t statement_list;
 
+	//the function's position is its name, which comes after "int"
+	token_stack_node_t* name_node = peek_token_node(curr);
+	int line = (name_node != NULL) ? name_node->token->line : 0;
+	int column = (name_node != NULL) ? name_node->token->column : 0;
+
 
 	function_prototype = parse_function_prototype(curr);
 
@@ -71,19 +120,12 @@ ast_node_t parse_function_node(token_stack_node_t** curr){
 	consume_token(curr, TOK_RPARENTH, "expected token ')'");
 	consume_token(curr, TOK_LBRACE, "expected token '{'");
 
+	//parse the body even when the header is broken, so parsing carries on after its '}'
 	statement_list = parse_statement_list(curr);
-	
-	if(function_prototype.primitive_type == -1 || function_prototype.function_name == NULL)
+
+	if(function_prototype.function_name == NULL)
 	{
 		function_node = init_error_node();
-		
-		token_stack_node_t* next_token_node = peek_token_node(curr);
-		
-		while(check_token(&next_token_node, TOK_LBRACE)){
-
-			pop_token_node(curr);
-
-		}
 
 		free_statement_list(statement_list);
 
@@ -92,6 +134,8 @@ ast_node_t parse_function_node(token_stack_node_t** curr){
 	{
 
 		function_node.as.function = (function_t){function_prototype, statement_list};
+		function_node.line = line;
+		function_node.column = column;
 	
 	}
 
@@ -105,22 +149,14 @@ ast_node_t parse_function_node(token_stack_node_t** curr){
 
 function_prototype_t parse_function_prototype(token_stack_node_t** curr){
 
-	primitive_type_t function_type;
+	primitive_type_t function_type = PRIMITIVE_INT;
 	char* function_name;
-
-
-	if(check_token(curr, TOK_INT_TYPE)){
-		
-		function_type = PRIMITIVE_INT;
-	}
-	else{
-		function_type = -1;
-	}
+	bool has_type = check_token(curr, TOK_INT_TYPE);
 
 	consume_token(curr, TOK_INT_TYPE, "function header must include type.");
 
 
-	if(check_token(curr, TOK_IDENTIFIER)){
+	if(has_type && check_token(curr, TOK_IDENTIFIER)){
 		
 		function_name = strdup((**curr).token->string);
 	}
@@ -130,7 +166,22 @@ function_prototype_t parse_function_prototype(token_stack_node_t** curr){
 	}
 
 
-	consume_token(curr, TOK_IDENTIFIER, "expected identifier.");
+	if(has_type && check_token(curr, TOK_ERROR)){
+
+		//the lexer has already reported this token (e.g. a name that is too long)
+		pop_token_node(curr);
+
+	}
+	else if(has_type){
+
+		consume_token(curr, TOK_IDENTIFIER, "expected identifier.");
+
+	}
+	else if(check_token(curr, TOK_IDENTIFIER)){
+
+		pop_token_node(curr);
+
+	}
 
 
 	function_prototype_t function_prototype = (function_prototype_t){function_type, function_name};
@@ -145,7 +196,20 @@ statement_list_t parse_statement_list(token_stack_node_t** curr){
 
 	statement_list_t statement_list = (statement_list_t){init_vector_tree()};
 
-	while(!match_token(curr, 1, TOK_RBRACE) && !check_token(curr, TOK_EOF)){
+	while(true){
+
+		if(match_token(curr, 1, TOK_RBRACE)){
+
+			break;
+
+		}
+
+		if(check_token(curr, TOK_EOF)){
+
+			syntax_error(curr, "expected '}' before end of file.");
+			break;
+
+		}
 
 		ast_node_t statement_node;
 
@@ -210,13 +274,17 @@ ast_node_t parse_statement_node(token_stack_node_t** curr){
 	ast_node_t expression_node = parse_expression(curr);
 	vec_tree_add_right_child(&(statement_node.as.statement.vector_tree), expression_node);
 
-	token_t prev_token = *((*curr)->token);
+	if(check_token(curr, TOK_SEMI)){
 
-	consume_token(curr, TOK_SEMI, "expected ';' at end of statement.");
+		pop_token_node(curr);
 
-	if(prev_token.type != TOK_SEMI){
+	}
+	else{
+
+		syntax_error(curr, "expected ';' at end of statement.");
 		synchronize(curr);
-	}	
+
+	}
 
 	return statement_node;
 
@@ -228,25 +296,32 @@ ast_node_t parse_keyword_node(token_stack_node_t** curr, ast_node_t* statement_n
 	ast_node_t keyword_node = init_keyword_node();
 
 
-	keyword_t keyword = -1;
-
-	token_type_t token_type = (**curr).token->type;
+	keyword_t keyword = KEYW_RETURN;
+	bool is_keyword = true;
 
 	//no if, handled in separate function
-	if(match_token(curr, 2, TOK_RETURN, TOK_INT_TYPE)){
+	if(check_token(curr, TOK_RETURN)){
 
-		switch(token_type){
+		keyword = KEYW_RETURN;
 
-			case TOK_RETURN:
-				keyword = KEYW_RETURN;
-				break;
-			case TOK_INT_TYPE:
-				keyword = KEYW_INT;
-				break;
-			default:
-				break;
+	}
+	else if(check_token(curr, TOK_INT_TYPE)){
 
-		}
+		keyword = KEYW_INT;
+
+	}
+	else{
+
+		is_keyword = false;
+
+	}
+
+	if(is_keyword){
+
+		keyword_node.line = (**curr).token->line;
+		keyword_node.column = (**curr).token->column;
+
+		pop_token_node(curr);
 
 		keyword_node.as.keyword = keyword;
 
@@ -261,7 +336,25 @@ ast_node_t parse_keyword_node(token_stack_node_t** curr, ast_node_t* statement_n
 
 ast_node_t parse_expression(token_stack_node_t** curr){
 
-	return parse_equality(curr);
+	return parse_assignment(curr);
+}
+
+
+//assignment is the lowest precedence and binds right: a = b = c is a = (b = c)
+ast_node_t parse_assignment(token_stack_node_t** curr){
+
+	ast_node_t left = parse_equality(curr);
+
+	if(match_token(curr, 1, TOK_EQ)){
+
+		ast_node_t right = parse_assignment(curr);
+
+		return make_binary_expression_node(left, '=', right);
+
+	}
+
+	return left;
+
 }
 
 
@@ -279,51 +372,37 @@ ast_node_t parse_comparison(token_stack_node_t** curr){
 }
 
 
+//'+' binds left: a + b + c is (a + b) + c
 ast_node_t parse_term(token_stack_node_t** curr){
 
 	ast_node_t left = parse_factor(curr);
 
-	parse_binary_expression_node(curr, &left);
+	while(match_token(curr, 1, TOK_PLUS)){
+
+		ast_node_t right = parse_factor(curr);
+
+		left = make_binary_expression_node(left, '+', right);
+
+	}
 
 	return left;
 
 }
 
 
-void parse_binary_expression_node(token_stack_node_t** curr, ast_node_t* left){
+static ast_node_t make_binary_expression_node(ast_node_t left, char operator, ast_node_t right){
 
-	char operator = ((**curr).token->string)[0];
+	ast_node_t* left_ptr = malloc(sizeof(ast_node_t));
+	ast_node_t* right_ptr = malloc(sizeof(ast_node_t));
+	*left_ptr = left;
+	*right_ptr = right;
 
-	while(match_token(curr, 2, TOK_PLUS, TOK_EQ)){
+	ast_node_t binary_expression_node = init_binary_expression_node();
+	binary_expression_node.as.binary_expression = (binary_expression_t){left_ptr, operator, right_ptr, PRIMITIVE_INT};
+	binary_expression_node.line = left.line;
+	binary_expression_node.column = left.column;
 
-		ast_node_t right;
-
-		token_stack_node_t* one_ahead = peek_token_node(curr);
-		token_stack_node_t* two_ahead = peek_token_node(&one_ahead);
-		token_stack_node_t* three_ahead = peek_token_node(&two_ahead);
-
-		if(check_token(&one_ahead, TOK_SEMI) || check_token(&two_ahead, TOK_RPARENTH) && check_token(&three_ahead, TOK_RBRACE)){
-
-			right = parse_factor(curr);
-
-		}
-		else{
-
-			right = parse_term(curr);
-
-		}
-
-		ast_node_t* right_ptr = malloc(sizeof(ast_node_t));
-		ast_node_t* left_ptr = malloc(sizeof(ast_node_t));
-		*left_ptr = *left;
-		*right_ptr = right;
-
-		ast_node_t new_left;
-		new_left = init_binary_expression_node();
-		new_left.as.binary_expression = (binary_expression_t){left_ptr, operator, right_ptr, PRIMITIVE_INT};
-		*left = new_left;
-
-	}
+	return binary_expression_node;
 
 }
 
@@ -348,10 +427,9 @@ ast_node_t parse_primary_node(token_stack_node_t** curr){
 	primary_t primary;
 
 
-	char* token_string = (**curr).token->string;
-
-	char* name = malloc(strlen(token_string) + 1);
-	strcpy(name, token_string);
+	char* name = strdup((**curr).token->string);
+	int line = (**curr).token->line;
+	int column = (**curr).token->column;
 
 	if(match_token(curr, 1, TOK_IDENTIFIER)){
 
@@ -368,13 +446,31 @@ ast_node_t parse_primary_node(token_stack_node_t** curr){
 	}
 	else if(match_token(curr, 1, TOK_INT_LITERAL)){
 
+		bool in_range = literal_in_range(name);
+
+		if(!in_range){
+
+			syntax_error_count++;
+			fprintf(stderr, "Syntax error (%d, %d): integer literal '%s' is too large (the maximum is %d).\n", line, column, name, INT_MAX);
+			free(name);
+			return init_error_node();
+
+		}
+
 		primary = parse_primary_literal(name);
 		free(name);
 	}
+	else if(match_token(curr, 1, TOK_ERROR)){
+
+		//the lexer has already reported this token (e.g. a constant that is too long)
+		free(name);
+		return init_error_node();
+
+	}
 	else{
-	
+
 		primary_node = init_error_node();
-		consume_token(curr, TOK_INT_LITERAL, "expected primary to close expression.");
+		syntax_error(curr, "expected primary to close expression.");
 		free(name);
 		
 		return primary_node;
@@ -382,6 +478,8 @@ ast_node_t parse_primary_node(token_stack_node_t** curr){
 	}
 
 	primary_node.as.primary = primary;
+	primary_node.line = line;
+	primary_node.column = column;
 
 	return primary_node;
 
@@ -425,7 +523,7 @@ primary_t parse_primary_literal(char* token_string){
 
 	literal_t literal;
 	int value = str_to_int(token_string);
-	literal = (literal_t){primary_type, value};
+	literal = (literal_t){PRIMITIVE_INT, {value}};
 
 	primary = (primary_t){primary_type, .as.literal = literal};
 
@@ -481,7 +579,7 @@ void consume_token(token_stack_node_t** curr, token_type_t type, char* error_mes
 
 	if(!check_token(curr, type)){
 
-		fprintf(stderr, "Syntax error (%d, %d): %s\n", (**curr).token->line, (**curr).token->column, error_message);
+		syntax_error(curr, error_message);
 
 	}
 	else{
@@ -493,37 +591,88 @@ void consume_token(token_stack_node_t** curr, token_type_t type, char* error_mes
 }
 
 
+static void syntax_error(token_stack_node_t** curr, char* error_message){
+
+	syntax_error_count++;
+
+	if(curr == NULL || *curr == NULL || (*curr)->token == NULL){
+
+		fprintf(stderr, "Syntax error: %s\n", error_message);
+		return;
+
+	}
+
+	fprintf(stderr, "Syntax error (%d, %d): %s\n", (**curr).token->line, (**curr).token->column, error_message);
+
+}
+
+
+//after a broken statement, skip tokens until just after the next ';', or until
+//a token that starts a statement or closes the block (those are not consumed)
 void synchronize(token_stack_node_t** curr){
 
-	token_t previous_token = *((**curr).token);
-	
-	if(!check_token(curr, TOK_EOF)){
-		pop_token_node(curr);
+	while(!check_token(curr, TOK_EOF)){
+
+		switch((**curr).token->type){
+
+			case TOK_SEMI:
+				pop_token_node(curr);
+				return;
+			case TOK_RBRACE:
+			case TOK_INT_TYPE:
+			case TOK_RETURN:
+			case TOK_IF:
+				return;
+			default:
+				pop_token_node(curr);
+				break;
+		}
+
 	}
-	
+
+}
+
+
+//skip tokens that are outside any function, up to the next "int" that isn't inside braces
+static void skip_to_next_function(token_stack_node_t** curr){
+
+	int depth = 0;
 
 	while(!check_token(curr, TOK_EOF)){
-	
-		if(previous_token.type == TOK_SEMI){
+
+		if(depth == 0 && check_token(curr, TOK_INT_TYPE)){
+
 			return;
+
 		}
 
+		if(check_token(curr, TOK_LBRACE)){
 
-		switch(peek_token_node(curr)->token->type){
+			depth++;
 
-			case TOK_INT_TYPE:
-				return;
-			case TOK_RETURN:
-				return;
+		}
+		else if(check_token(curr, TOK_RBRACE) && depth > 0){
+
+			depth--;
+
 		}
 
 		pop_token_node(curr);
 
 	}
 
-	
-	previous_token = *((**curr).token);
+}
 
+
+static void free_token_stack(token_stack_node_t* curr){
+
+	while(curr != NULL){
+
+		token_stack_node_t* next = curr->next;
+		free_token_stack_node(curr);
+		curr = next;
+
+	}
 
 }
 
@@ -559,24 +708,21 @@ void vec_tree_add_right_child(vector_tree_t* parent_tree, ast_node_t child){
 
 
 
+//true if a string of digits fits in an int
+bool literal_in_range(char* str){
+
+	errno = 0;
+	long v = strtol(str, NULL, 10);
+
+	return errno != ERANGE && v <= INT_MAX;
+
+}
+
+
+//only call this on a string of digits that literal_in_range() accepted
 int str_to_int(char* str){
 
-
-	char* end;
-	errno = 0;
-	long v = strtol(str, &end, 10);
-	int literal_value = (int)v;
-
-	char first_digit = str[0];
-
-	if(literal_value == 0 && first_digit != '0'){
-
-		fprintf(stderr, "Internal error: Unaccounted token: %c\n", first_digit);
-
-	}
-
-	return literal_value;
-
+	return (int)strtol(str, NULL, 10);
 
 }
 
@@ -586,6 +732,8 @@ ast_node_t init_error_node(){
 
 	ast_node_t ast_node;
 	ast_node.type = AST_ERROR;
+	ast_node.line = 0;
+	ast_node.column = 0;
 	return ast_node;
 
 }
@@ -593,6 +741,9 @@ ast_node_t init_program_node(){
 
 	ast_node_t ast_node;
 	ast_node.type = AST_PROGRAM;
+	ast_node.line = 0;
+	ast_node.column = 0;
+	ast_node.as.program.syntax_error_count = 0;
 	return ast_node;
 
 }
@@ -600,6 +751,8 @@ ast_node_t init_keyword_node(){
 
 	ast_node_t ast_node;
 	ast_node.type = AST_KEYWORD;
+	ast_node.line = 0;
+	ast_node.column = 0;
 	return ast_node;
 
 }
@@ -607,12 +760,16 @@ ast_node_t init_primary_node(){
 
 	ast_node_t ast_node;
 	ast_node.type = AST_PRIMARY;
+	ast_node.line = 0;
+	ast_node.column = 0;
 	return ast_node;
 }
 ast_node_t init_function_node(){
 
 	ast_node_t ast_node;
 	ast_node.type = AST_FUNCTION;
+	ast_node.line = 0;
+	ast_node.column = 0;
 	return ast_node;
 
 }
@@ -620,6 +777,8 @@ ast_node_t init_if_statement_node(){
 
 	ast_node_t ast_node;
 	ast_node.type = AST_IF_STATEMENT;
+	ast_node.line = 0;
+	ast_node.column = 0;
 	return ast_node;
 
 }
@@ -627,6 +786,8 @@ ast_node_t init_statement_node(){
 
 	ast_node_t ast_node;
 	ast_node.type = AST_STATEMENT;
+	ast_node.line = 0;
+	ast_node.column = 0;
 	return ast_node;
 
 }
@@ -634,6 +795,8 @@ ast_node_t init_binary_expression_node(){
 
 	ast_node_t ast_node;
 	ast_node.type = AST_BINARY_EXPRESSION;
+	ast_node.line = 0;
+	ast_node.column = 0;
 	return ast_node;
 
 }

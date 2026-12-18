@@ -4,9 +4,22 @@
 #include "print_ast_nodes_only.h"
 
 
+static void print_ast_child(FILE* out, ast_node_t ast, int indent_level);
+static void indent(FILE* out, int indent_level);
+static void print_program_node(FILE* out, program_t program, int indent_level);
+static void print_function_list(FILE* out, function_list_t function_list, int indent_level);
+static void print_function_node(FILE* out, function_t function, int indent_level);
+static void print_statement_list(FILE* out, statement_list_t statement_list, int indent_level);
+static void print_if_statement_node(FILE* out, if_statement_t if_statement, int indent_level);
+static void print_statement_node(FILE* out, statement_t statement, int indent_level);
+static void print_keyword_node(FILE* out, keyword_t keyword, int indent_level);
+static void print_binary_expression_node(FILE* out, binary_expression_t binary_expression, int indent_level);
+static void print_primary_node(FILE* out, primary_t primary, int indent_level);
 
 
-void print_ast(FILE* out, ast_node_t ast){
+
+
+void print_ast_nodes_only(FILE* out, ast_node_t ast){
 
 	int indent_level = 0;
 
@@ -16,7 +29,7 @@ void print_ast(FILE* out, ast_node_t ast){
 }
 
 
-void print_ast_child(FILE* out, ast_node_t ast, int indent_level){
+static void print_ast_child(FILE* out, ast_node_t ast, int indent_level){
 
 
 
@@ -60,6 +73,7 @@ void print_ast_child(FILE* out, ast_node_t ast, int indent_level){
 			}
 		case AST_ERROR:
 			{
+				indent(out, indent_level);
 				fprintf(out, "-error_node\n");
 				break;
 			}
@@ -77,7 +91,7 @@ void print_ast_child(FILE* out, ast_node_t ast, int indent_level){
 
 
 
-void indent(FILE* out, int indent_level){
+static void indent(FILE* out, int indent_level){
 
 
 	
@@ -95,7 +109,7 @@ void indent(FILE* out, int indent_level){
 
 
 
-void print_program_node(FILE* out, program_t program, int indent_level){
+static void print_program_node(FILE* out, program_t program, int indent_level){
 
 	indent(out, indent_level);
 	fprintf(out, "-program\n");
@@ -105,7 +119,7 @@ void print_program_node(FILE* out, program_t program, int indent_level){
 
 }
 
-void print_function_list(FILE* out, function_list_t function_list, int indent_level){
+static void print_function_list(FILE* out, function_list_t function_list, int indent_level){
 
 
 	for(int i = 0; i < function_list.vector_tree.size; i++){
@@ -116,7 +130,7 @@ void print_function_list(FILE* out, function_list_t function_list, int indent_le
 }
 
 
-void print_function_node(FILE* out, function_t function, int indent_level){
+static void print_function_node(FILE* out, function_t function, int indent_level){
 
 	indent(out, indent_level);
 	fprintf(out, "-function\n");
@@ -130,7 +144,7 @@ void print_function_node(FILE* out, function_t function, int indent_level){
 
 
 
-void print_statement_list(FILE* out, statement_list_t statement_list, int indent_level){
+static void print_statement_list(FILE* out, statement_list_t statement_list, int indent_level){
 	
 	for(int i = 0; i < statement_list.vector_tree.size; i++){
 
@@ -143,7 +157,7 @@ void print_statement_list(FILE* out, statement_list_t statement_list, int indent
 
 
 
-void print_if_statement_node(FILE* out, if_statement_t if_statement, int indent_level){
+static void print_if_statement_node(FILE* out, if_statement_t if_statement, int indent_level){
 
 	indent(out, indent_level);
 
@@ -157,7 +171,7 @@ void print_if_statement_node(FILE* out, if_statement_t if_statement, int indent_
 
 
 
-void print_statement_node(FILE* out, statement_t statement, int indent_level){
+static void print_statement_node(FILE* out, statement_t statement, int indent_level){
 
 	indent(out, indent_level);
 
@@ -173,7 +187,7 @@ void print_statement_node(FILE* out, statement_t statement, int indent_level){
 
 
 
-void print_keyword_node(FILE* out, keyword_t keyword, int indent_level){
+static void print_keyword_node(FILE* out, keyword_t keyword, int indent_level){
 
 	indent(out, indent_level);
 	fprintf(out, "-keyword: ");
@@ -202,7 +216,7 @@ void print_keyword_node(FILE* out, keyword_t keyword, int indent_level){
 
 
 
-void print_binary_expression_node(FILE* out, binary_expression_t binary_expression, int indent_level){
+static void print_binary_expression_node(FILE* out, binary_expression_t binary_expression, int indent_level){
 
 	indent(out, indent_level);
 	fprintf(out, "-binary_expression\n");
@@ -217,7 +231,9 @@ void print_binary_expression_node(FILE* out, binary_expression_t binary_expressi
 
 
 
-void print_primary_node(FILE* out, primary_t primary, int indent_level){
+static void print_primary_node(FILE* out, primary_t primary, int indent_level){
+
+	(void)primary;
 
 	indent(out, indent_level);
 	fprintf(out, "-primary\n");

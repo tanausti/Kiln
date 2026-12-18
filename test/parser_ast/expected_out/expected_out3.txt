@@ -97,21 +97,21 @@
 						-binary_expression
 							+primitive_type: int
 							+operator: +
-							-primary
-								+variable
-									+primitive_type: int
-									+variable name: x
 							-binary_expression
 								+primitive_type: int
 								+operator: +
 								-primary
 									+variable
 										+primitive_type: int
-										+variable name: y
+										+variable name: x
 								-primary
 									+variable
 										+primitive_type: int
-										+variable name: z
+										+variable name: y
+							-primary
+								+variable
+									+primitive_type: int
+									+variable name: z
 					+body
 						+statement_list
 							-statement
