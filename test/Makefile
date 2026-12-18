@@ -2,7 +2,9 @@ CC ?= gcc
 
 CFLAGS = -Wall -Wextra
 DEBUG_FLAGS = -g
-LLVM_FLAGS = $(shell llvm-config --cflags --ldflags --libs core)
+EXTRA_CFLAGS ?=
+LLVM_CONFIG ?= $(shell command -v llvm-config 2>/dev/null || ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -n 1)
+LLVM_FLAGS = $(shell $(LLVM_CONFIG) --cflags --ldflags --libs core)
 
 BUILD_DIR = ../build
 
@@ -68,23 +70,23 @@ parser_console: $(BUILD_DIR)/parser_console_test/parser_console_test
 
 $(BUILD_DIR)/ir_test/ir_test: $(IR_SOURCES)
 	mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(IR_SOURCES) $(LLVM_FLAGS) -o $@
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $(IR_SOURCES) $(LLVM_FLAGS) -o $@
 
 $(BUILD_DIR)/lexer_console_test/lexer_console_test: $(LEXER_CONSOLE_SOURCES)
 	mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(LEXER_CONSOLE_SOURCES) -o $@
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $(LEXER_CONSOLE_SOURCES) -o $@
 
 $(BUILD_DIR)/lexer_tokens_test/lexer_tokens_test: $(LEXER_TOKENS_SOURCES)
 	mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(LEXER_TOKENS_SOURCES) -o $@
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $(LEXER_TOKENS_SOURCES) -o $@
 
 $(BUILD_DIR)/parser_ast_test/parser_ast_test: $(PARSER_AST_SOURCES)
 	mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(PARSER_AST_SOURCES) -o $@
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $(PARSER_AST_SOURCES) -o $@
 
 $(BUILD_DIR)/parser_console_test/parser_console_test: $(PARSER_CONSOLE_SOURCES)
 	mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(PARSER_CONSOLE_SOURCES) -o $@
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $(PARSER_CONSOLE_SOURCES) -o $@
 
 debug: CFLAGS += $(DEBUG_FLAGS)
 debug: clean all

@@ -18,7 +18,9 @@ int main(int argc, char* argv[]){
 	FILE* (*get_expected_out)(int) = &parse_error_get_expected_out;
 	FILE* (*get_actual_out)(int) = &parse_error_get_actual_out;
 
-	test_all_inputs(get_expected_out, get_actual_out, num_tests);
+	int num_failed = test_all_inputs(get_expected_out, get_actual_out, num_tests);
+
+	return num_failed == 0 ? 0 : 1;
 
 }
 
@@ -39,6 +41,11 @@ FILE* parse_error_get_actual_out(int test_num){
 
 	char actual_out_filename[256];
 	snprintf(actual_out_filename, sizeof(actual_out_filename), "test/parser_console/actual_out/actual_out%d.txt", test_num);
+
+	// Send stderr to the output file, keeping a copy of the real stderr to restore after.
+	// (Restoring via /dev/tty fails when there is no terminal, e.g. in CI or under an agent.)
+	fflush(stderr);
+	int saved_stderr = dup(fileno(stderr));
 	FILE* actual_out = freopen(actual_out_filename, "w+", stderr);
 
 
@@ -49,7 +56,9 @@ FILE* parse_error_get_actual_out(int test_num){
 
 	console_output(input);
 	fflush(stderr);
-	freopen("/dev/tty", "w", stderr);
+	dup2(saved_stderr, fileno(stderr));
+	close(saved_stderr);
+	clearerr(stderr);
 
 	actual_out = fopen(actual_out_filename, "r");
 

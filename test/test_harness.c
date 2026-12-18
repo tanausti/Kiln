@@ -12,24 +12,52 @@
 
 
 
-void test_all_inputs(FILE* (*get_expected_out)(int), FILE* (*get_actual_out)(int), int num_tests){
+// Returns the number of failed tests, so callers can exit nonzero on failure.
+int test_all_inputs(FILE* (*get_expected_out)(int), FILE* (*get_actual_out)(int), int num_tests){
 
+	if(num_tests <= 0){
+
+		printf("No tests to run (num_tests = %d)!\n", num_tests);
+		return 1;
+
+	}
+
+	int num_failed = 0;
 
 	for(int test_num = 1; test_num <= num_tests; test_num++){
 
-		test_input(get_expected_out, get_actual_out, test_num);
+		if(!test_input(get_expected_out, get_actual_out, test_num)){
+
+			num_failed++;
+
+		}
 
 	}
+
+	printf("%d/%d tests passed.\n", num_tests - num_failed, num_tests);
+
+	return num_failed;
 
 }
 
 
 
-void test_input(FILE* (*get_expected_out)(int), FILE* (*get_actual_out)(int), int test_num){
+bool test_input(FILE* (*get_expected_out)(int), FILE* (*get_actual_out)(int), int test_num){
 
 
 	FILE* expected_out = get_expected_out(test_num);
 	FILE* actual_out = get_actual_out(test_num);
+
+	if(expected_out == NULL || actual_out == NULL){
+
+		printf("Test %d failed!\n\nCould not open the %s output file.\n\n", test_num, expected_out == NULL ? "expected" : "actual");
+
+		if(expected_out != NULL){ fclose(expected_out); }
+		if(actual_out != NULL){ fclose(actual_out); }
+
+		return false;
+
+	}
 
 	rewind(expected_out);
 	rewind(actual_out);
@@ -41,7 +69,7 @@ void test_input(FILE* (*get_expected_out)(int), FILE* (*get_actual_out)(int), in
 	fclose(expected_out);
 	fclose(actual_out);
 
-
+	return test_pass;
 
 }
 

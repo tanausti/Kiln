@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(make)",
+      "Bash(make all)",
+      "Bash(make test)",
+      "Bash(make asan)",
+      "Bash(make debug)",
+      "Bash(make clean)",
+      "Bash(make compdb)",
+      "Bash(make -C test:*)",
+      "Bash(./bin/compiler:*)",
+      "Bash(./build/*)",
+      "Bash(clang:*)",
+      "Bash(lli:*)",
+      "Bash(lli-18:*)",
+      "Bash(diff:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)"
+    ]
+  }
+}

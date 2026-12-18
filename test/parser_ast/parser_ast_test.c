@@ -15,7 +15,9 @@ int main(int argc, char* argv[]){
 	FILE* (*get_expected_out)(int) = &parser_get_expected_out;
 	FILE* (*get_actual_out)(int) = &parser_get_actual_out;
 
-	test_all_inputs(get_expected_out, get_actual_out, num_tests);
+	int num_failed = test_all_inputs(get_expected_out, get_actual_out, num_tests);
+
+	return num_failed == 0 ? 0 : 1;
 
 
 }
