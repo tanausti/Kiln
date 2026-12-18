@@ -10,15 +10,6 @@
 
 
 
-typedef struct current_entry{
-
-	bool has_return;
-	LLVMBasicBlockRef entry;
-
-}current_entry_t;
-
-
-
 typedef struct llvm_context{
 
 	LLVMContextRef context;
@@ -26,7 +17,7 @@ typedef struct llvm_context{
 	LLVMModuleRef module;
 	LLVMTypeRef int_type;
 
-	struct current_entry current_entry;
+	LLVMValueRef current_function;
 	struct function_ll_node* function_ll_head;
 	struct var_ptr_ll_node* var_ptr_ll_head;
 
@@ -37,11 +28,12 @@ typedef struct llvm_context{
 typedef struct function_ll_node{
 
 	LLVMValueRef function;
-	struct function_ll_node* next; 
+	struct function_ll_node* next;
 
 }function_ll_node_t;
 
 
+//variables are scoped per function: the list is cleared at the start of each function
 typedef struct var_ptr_ll_node{
 
 	char* name;
@@ -53,11 +45,15 @@ typedef struct var_ptr_ll_node{
 
 void generate_llvm_to_file(char* filename, ast_node_t ast);
 
-void free_llvm_context_member_structs(llvm_context_t llvm_context);
+void free_llvm_context_member_structs(llvm_context_t* llvm_context);
+void free_var_ptr_list(llvm_context_t* llvm_context);
 void program_to_llvm(program_t program, llvm_context_t* llvm_data);
 void function_list_to_llvm(function_list_t function_list, llvm_context_t* llvm_context);
-void function_to_llvm(function_t function, llvm_context_t* llvm_data);
+LLVMValueRef function_declaration_to_llvm(function_prototype_t function_prototype, llvm_context_t* llvm_context);
+void function_to_llvm(function_t function, LLVMValueRef llvm_function, llvm_context_t* llvm_data);
+void finish_function(llvm_context_t* llvm_context);
 void append_function_ll_node(LLVMValueRef function, llvm_context_t* llvm_context);
+bool current_block_is_terminated(llvm_context_t* llvm_context);
 void statement_list_to_llvm(statement_list_t statement_list, llvm_context_t* llvm_context);
 void if_statement_to_llvm(if_statement_t if_statement, llvm_context_t* llvm_context);
 LLVMValueRef condition_node_to_llvm(ast_node_t condition_node, llvm_context_t* llvm_context);
@@ -65,6 +61,8 @@ void statement_to_llvm(statement_t statement, llvm_context_t* llvm_data);
 void keyword_to_llvm(keyword_t keyword, ast_node_t second_child_node, llvm_context_t* llvm_context);
 LLVMValueRef variable_declaration_to_llvm(ast_node_t second_child_node, llvm_context_t* llvm_context);
 void append_var_ptr_ll_node(LLVMValueRef llvm_var_ptr, char* var_name, llvm_context_t* llvm_context);
+LLVMValueRef var_ptr_from_name(char* desired_name, llvm_context_t* llvm_context);
+LLVMValueRef expression_to_llvm(ast_node_t* expression_node, llvm_context_t* llvm_context);
 LLVMValueRef binary_expression_to_llvm(binary_expression_t binary_expression, llvm_context_t* llvm_data);
 LLVMValueRef primary_to_llvm(primary_t primary, llvm_context_t* llvm_data);
 LLVMValueRef function_call_to_llvm(func_call_t func_call, llvm_context_t* llvm_context);
