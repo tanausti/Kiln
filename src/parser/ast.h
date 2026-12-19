@@ -30,15 +30,15 @@ statement
      | if_statement
      | while_statement
      | for_statement
-     | block                                                      (not yet as a statement)
-     | ";"                                                        (not yet)
+     | block
+     | ";"
      | expression ";"
 
 declaration
     -> "int" IDENTIFIER ( "=" expression )? ";"
 
 if_statement
-    -> "if" "(" expression ")" body ( "else" body )?              (else: not yet)
+    -> "if" "(" expression ")" body ( "else" ( if_statement | body ) )?
 
 while_statement
     -> "while" "(" expression ")" body
@@ -48,7 +48,7 @@ for_statement
 
 body
     -> block
-     | statement                                                  (not yet)
+     | statement                                                  (not a declaration)
 
 expression
     -> assignment
@@ -175,7 +175,7 @@ typedef struct function_prototype {
 } function_prototype_t;
 
 
-// "{ statement* }": a function body, an if body, and (later) a nested block
+// "{ statement* }": a function body, an if body, or a nested block. ";" alone is an empty block
 typedef struct block {
 
     vector_tree_t statements;
@@ -223,8 +223,12 @@ typedef struct if_statement {
 
     ast_node_t* condition_node;
 
-    // an AST_BLOCK for now (see parse_body)
+    // any statement except a declaration (see parse_body)
     ast_node_t* body;
+
+    // NULL when there is no else; an AST_IF_STATEMENT for "else if",
+    // otherwise whatever parse_body returned
+    ast_node_t* else_body;
 
 } if_statement_t;
 

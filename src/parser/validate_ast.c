@@ -190,6 +190,13 @@ static void validate_statement(ast_node_t* statement, validate_context_t* contex
 		case AST_IF_STATEMENT:
 			validate_expression(statement->as.if_statement.condition_node, context);
 			validate_statement(statement->as.if_statement.body, context);
+
+			if(statement->as.if_statement.else_body != NULL){
+
+				validate_statement(statement->as.if_statement.else_body, context);
+
+			}
+
 			break;
 
 		case AST_WHILE:

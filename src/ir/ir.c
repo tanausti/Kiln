@@ -368,6 +368,8 @@ void declaration_to_llvm(declaration_t declaration, llvm_context_t* llvm_context
 }
 
 
+//branches to "then" or "else", and both fall through to "end" unless they return.
+//An "else if" chain is an if statement nested in the else branch.
 void if_statement_to_llvm(if_statement_t if_statement, llvm_context_t* llvm_context){
 
 	LLVMValueRef llvm_condition_value_i1 = condition_node_to_llvm(if_statement.condition_node, llvm_context);
@@ -375,10 +377,18 @@ void if_statement_to_llvm(if_statement_t if_statement, llvm_context_t* llvm_cont
 
 	LLVMValueRef llvm_function = llvm_context->current_function;
 	LLVMBasicBlockRef llvm_then_block = LLVMAppendBasicBlockInContext(llvm_context->context, llvm_function, "then");
+	LLVMBasicBlockRef llvm_else_block = NULL;
+
+	if(if_statement.else_body != NULL){
+
+		llvm_else_block = LLVMAppendBasicBlockInContext(llvm_context->context, llvm_function, "else");
+
+	}
+
 	LLVMBasicBlockRef llvm_end_block = LLVMAppendBasicBlockInContext(llvm_context->context, llvm_function, "end");
 
-	//conditional branch, always build
-	LLVMBuildCondBr(llvm_context->builder, llvm_condition_value_i1, llvm_then_block, llvm_end_block);
+	//conditional branch, always build; with no else, a false condition skips to end
+	LLVMBuildCondBr(llvm_context->builder, llvm_condition_value_i1, llvm_then_block, llvm_else_block != NULL ? llvm_else_block : llvm_end_block);
 
 	//emit into then block
 	LLVMPositionBuilderAtEnd(llvm_context->builder, llvm_then_block);
@@ -389,6 +399,29 @@ void if_statement_to_llvm(if_statement_t if_statement, llvm_context_t* llvm_cont
 	if(!current_block_is_terminated(llvm_context)){
 
 		LLVMBuildBr(llvm_context->builder, llvm_end_block);
+
+	}
+
+	if(llvm_else_block != NULL){
+
+		LLVMPositionBuilderAtEnd(llvm_context->builder, llvm_else_block);
+		statement_to_llvm(if_statement.else_body, llvm_context);
+
+		if(!current_block_is_terminated(llvm_context)){
+
+			LLVMBuildBr(llvm_context->builder, llvm_end_block);
+
+		}
+
+	}
+
+	//if both branches returned, nothing branches to end, so drop it and leave the
+	//builder on the terminated block: code after the if goes in a dead block, and
+	//an enclosing if (an "else if" chain) sees that this branch returned
+	if(LLVMGetFirstUse(LLVMBasicBlockAsValue(llvm_end_block)) == NULL){
+
+		LLVMDeleteBasicBlock(llvm_end_block);
+		return;
 
 	}
 

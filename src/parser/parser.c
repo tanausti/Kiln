@@ -394,7 +394,7 @@ ast_node_t parse_expression_statement(parser_t* parser){
 }
 
 
-//"if" "(" expression ")" body
+//"if" "(" expression ")" body ( "else" ( if_statement | body ) )?
 ast_node_t parse_if_statement_node(parser_t* parser){
 
 	ast_node_t if_statement_node = init_node(AST_IF_STATEMENT);
@@ -409,15 +409,27 @@ ast_node_t parse_if_statement_node(parser_t* parser){
 
 	ast_node_t body = parse_body(parser);
 
-	if_statement_node.as.if_statement = (if_statement_t){box(condition_node), box(body)};
+	ast_node_t* else_body = NULL;
 
 	if(check_token(parser, TOK_ELSE)){
 
-		not_supported(parser, "'else'");
-		pop_token_node(&parser->curr);
-		free_ast_child(box(parse_body(parser)));
+		consume_token(parser, TOK_ELSE, "expected 'else'.");
+
+		//"else if" chains nest: the else branch is the next if statement
+		if(check_token(parser, TOK_IF)){
+
+			else_body = box(parse_if_statement_node(parser));
+
+		}
+		else{
+
+			else_body = box(parse_body(parser));
+
+		}
 
 	}
+
+	if_statement_node.as.if_statement = (if_statement_t){box(condition_node), box(body), else_body};
 
 	return if_statement_node;
 }
@@ -501,7 +513,8 @@ ast_node_t parse_for(parser_t* parser){
 }
 
 
-//the body of an if, while or for. Braces are required for now.
+//the body of an if, while or for: a block, or any other single statement
+//except a declaration, which C doesn't allow there
 ast_node_t parse_body(parser_t* parser){
 
 	if(check_token(parser, TOK_LBRACE)){
@@ -510,7 +523,11 @@ ast_node_t parse_body(parser_t* parser){
 
 	}
 
-	not_supported(parser, "a body without braces");
+	if(check_token(parser, TOK_INT_TYPE)){
+
+		syntax_error(parser, "a declaration can't be the body of an if or a loop; wrap it in braces.");
+
+	}
 
 	return parse_statement(parser);
 
@@ -519,8 +536,6 @@ ast_node_t parse_body(parser_t* parser){
 
 //"{" statement* "}" used as a statement
 static ast_node_t parse_block_statement(parser_t* parser){
-
-	not_supported(parser, "a block as a statement");
 
 	return parse_block_node(parser);
 
@@ -533,8 +548,6 @@ static ast_node_t parse_empty_statement(parser_t* parser){
 	ast_node_t block_node = init_node(AST_BLOCK);
 	set_position(&block_node, current_token(parser));
 	block_node.as.block = (block_t){init_vector_tree()};
-
-	not_supported(parser, "an empty statement");
 
 	consume_token(parser, TOK_SEMI, "expected ';'.");
 
