@@ -571,34 +571,34 @@ LLVMValueRef binary_expression_to_llvm(binary_expression_t binary_expression, ll
 			return LLVMBuildAdd(builder, llvm_left_value, llvm_right_value, "sum");
 
 		case BINOP_SUB:
-			break;
+			return LLVMBuildSub(builder, llvm_left_value, llvm_right_value, "difference");
 
 		case BINOP_MUL:
-			break;
+			return LLVMBuildMul(builder, llvm_left_value, llvm_right_value, "product");
 
 		case BINOP_DIV:
-			break;
+			return LLVMBuildSDiv(builder, llvm_left_value, llvm_right_value, "quotient");
 
 		case BINOP_MOD:
-			break;
+			return LLVMBuildSRem(builder, llvm_left_value, llvm_right_value, "remainder");
 
 		case BINOP_EQ:
-			break;
+			return comparison_to_llvm(LLVMIntEQ, llvm_left_value, llvm_right_value, llvm_context);
 
 		case BINOP_NE:
-			break;
+			return comparison_to_llvm(LLVMIntNE, llvm_left_value, llvm_right_value, llvm_context);
 
 		case BINOP_LT:
-			break;
+			return comparison_to_llvm(LLVMIntSLT, llvm_left_value, llvm_right_value, llvm_context);
 
 		case BINOP_LE:
-			break;
+			return comparison_to_llvm(LLVMIntSLE, llvm_left_value, llvm_right_value, llvm_context);
 
 		case BINOP_GT:
-			break;
+			return comparison_to_llvm(LLVMIntSGT, llvm_left_value, llvm_right_value, llvm_context);
 
 		case BINOP_GE:
-			break;
+			return comparison_to_llvm(LLVMIntSGE, llvm_left_value, llvm_right_value, llvm_context);
 
 		case BINOP_ASSIGN:
 		case BINOP_LOGICAL_AND:
@@ -609,6 +609,16 @@ LLVMValueRef binary_expression_to_llvm(binary_expression_t binary_expression, ll
 
 	fprintf(stderr, "Internal error: binary operator %d is not supported yet\n", binary_expression.op);
 	exit(EXIT_FAILURE);
+
+}
+
+
+//C comparisons give an int: 1 when true, 0 when false
+LLVMValueRef comparison_to_llvm(LLVMIntPredicate predicate, LLVMValueRef llvm_left_value, LLVMValueRef llvm_right_value, llvm_context_t* llvm_context){
+
+	LLVMValueRef llvm_result_i1 = LLVMBuildICmp(llvm_context->builder, predicate, llvm_left_value, llvm_right_value, "comparison");
+
+	return LLVMBuildZExt(llvm_context->builder, llvm_result_i1, llvm_context->int_type, "comparison_int");
 
 }
 

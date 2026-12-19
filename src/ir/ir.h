@@ -66,6 +66,7 @@ void append_var_ptr_ll_node(LLVMValueRef llvm_var_ptr, char* var_name, llvm_cont
 LLVMValueRef var_ptr_from_name(char* desired_name, llvm_context_t* llvm_context);
 LLVMValueRef expression_to_llvm(ast_node_t* expression_node, llvm_context_t* llvm_context);
 LLVMValueRef binary_expression_to_llvm(binary_expression_t binary_expression, llvm_context_t* llvm_context);
+LLVMValueRef comparison_to_llvm(LLVMIntPredicate predicate, LLVMValueRef llvm_left_value, LLVMValueRef llvm_right_value, llvm_context_t* llvm_context);
 LLVMValueRef assignment_to_llvm(binary_expression_t binary_expression, llvm_context_t* llvm_context);
 LLVMValueRef logical_expression_to_llvm(binary_expression_t binary_expression, llvm_context_t* llvm_context);
 LLVMValueRef unary_expression_to_llvm(unary_expression_t unary_expression, llvm_context_t* llvm_context);
