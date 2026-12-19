@@ -19,7 +19,7 @@ Run everything from the repo root.
 
 ## Language
 
-Kiln compiles a C subset with only `int`: functions with `int` parameters, calls and recursion, local variables (one per declaration) with C block scoping, `if`/`else`, `while`, `for`, blocks, braceless bodies, `return`, and the operators `= + - * / % == != < <= > >= && || !` and unary `-`. There are no other types, globals, pointers, arrays or output yet.
+Kiln compiles a C subset with only `int`: functions with `int` parameters, calls and recursion, local variables (one per declaration) with C block scoping, `if`/`else`, `while`, `for`, blocks, braceless bodies, `return`, and the operators `= + - * / % == != < <= > >= && || !` and unary `-`. Programs can print by declaring `int printf(const char *format, ...);` and calling it with a string literal format: string literals are allowed only as call arguments, and `const char *` parameters and `...` only in function declarations (a stopgap until the type system). There are no other types, globals, pointers or arrays yet.
 
 ## Layout
 
@@ -34,7 +34,7 @@ The pipeline is lexer, parser (builds the AST), validate_ast, then IR generation
 
 `make test` builds the compiler and runs `test/compare.sh`, which compiles each `test/programs/*.c` with Kiln and with clang, runs both, and fails if stdout or the exit code differs. Pass file paths to `test/compare.sh` to run only those programs. GitHub Actions (`.github/workflows/test.yml`) runs `make test` and `make asan` on every pull request; wait for it to pass before merging.
 
-To add a test, add a `.c` file to `test/programs/`. Use only features Kiln supports, avoid undefined behavior (clang is the reference), and report results through `main`'s exit code (0 to 255) until Kiln supports output.
+To add a test, add a `.c` file to `test/programs/`. Use only features Kiln supports, avoid undefined behavior (clang is the reference), and print results with `printf` (declare it at the top of the file) so a wrong value shows in the diff. `main`'s exit code is compared too.
 
 ## Conventions
 
