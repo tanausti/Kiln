@@ -780,7 +780,6 @@ ast_node_t parse_unary(parser_t* parser){
 		int column = op_token->column;
 		unary_op_t op = (op_token->type == TOK_MINUS) ? UNOP_NEGATE : UNOP_NOT;
 
-		not_supported(parser, (op == UNOP_NEGATE) ? "unary '-'" : "'!'");
 		pop_token_node(&parser->curr);
 
 		ast_node_t operand = parse_unary(parser);
@@ -805,7 +804,6 @@ ast_node_t parse_primary_node(parser_t* parser){
 
 	if(check_token(parser, TOK_LPARENTH)){
 
-		not_supported(parser, "a parenthesized expression");
 		pop_token_node(&parser->curr);
 
 		ast_node_t inner = parse_expression(parser);
