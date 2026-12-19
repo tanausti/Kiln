@@ -64,6 +64,7 @@ static void validate_function(function_t function, validate_context_t* context);
 static void validate_block(block_t block, validate_context_t* context);
 static void validate_statement(ast_node_t* statement, validate_context_t* context);
 static void validate_declaration(ast_node_t* declaration_node, validate_context_t* context);
+static void validate_for(for_statement_t for_statement, validate_context_t* context);
 static void validate_expression(ast_node_t* expression, validate_context_t* context);
 static void validate_binary_expression(ast_node_t* expression, validate_context_t* context);
 static void validate_func_call(ast_node_t* expression, validate_context_t* context);
@@ -214,11 +215,12 @@ static void validate_statement(ast_node_t* statement, validate_context_t* contex
 			break;
 
 		case AST_WHILE:
-			validate_error(context, statement, "Internal error: while loops are not supported yet.", NULL);
+			validate_expression(statement->as.while_statement.condition, context);
+			validate_statement(statement->as.while_statement.body, context);
 			break;
 
 		case AST_FOR:
-			validate_error(context, statement, "Internal error: for loops are not supported yet.", NULL);
+			validate_for(statement->as.for_statement, context);
 			break;
 
 		default:
@@ -251,6 +253,45 @@ static void validate_declaration(ast_node_t* declaration_node, validate_context_
 
 	name_list_add(&context->declared, declaration.name);
 	name_list_add(&context->visible, declaration.name);
+
+}
+
+
+//a variable declared in the init clause is visible only inside the loop
+static void validate_for(for_statement_t for_statement, validate_context_t* context){
+
+	int visible_at_start = context->visible.size;
+
+	if(for_statement.init != NULL){
+
+		if(for_statement.init->type == AST_DECLARATION){
+
+			validate_declaration(for_statement.init, context);
+
+		}
+		else{
+
+			validate_expression(for_statement.init, context);
+
+		}
+
+	}
+
+	if(for_statement.condition != NULL){
+
+		validate_expression(for_statement.condition, context);
+
+	}
+
+	if(for_statement.increment != NULL){
+
+		validate_expression(for_statement.increment, context);
+
+	}
+
+	validate_statement(for_statement.body, context);
+
+	context->visible.size = visible_at_start;
 
 }
 
