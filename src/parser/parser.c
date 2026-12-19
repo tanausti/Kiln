@@ -517,7 +517,8 @@ ast_node_t parse_for(parser_t* parser){
 }
 
 
-//the body of an if (and later while and for). Braces are required for now.
+//the body of an if, while or for: a block, or any other single statement
+//except a declaration, which C doesn't allow there
 ast_node_t parse_body(parser_t* parser){
 
 	if(check_token(parser, TOK_LBRACE)){
@@ -526,7 +527,11 @@ ast_node_t parse_body(parser_t* parser){
 
 	}
 
-	not_supported(parser, "a body without braces");
+	if(check_token(parser, TOK_INT_TYPE)){
+
+		syntax_error(parser, "a declaration can't be the body of an if or a loop; wrap it in braces.");
+
+	}
 
 	return parse_statement(parser);
 
@@ -535,8 +540,6 @@ ast_node_t parse_body(parser_t* parser){
 
 //"{" statement* "}" used as a statement
 static ast_node_t parse_block_statement(parser_t* parser){
-
-	not_supported(parser, "a block as a statement");
 
 	return parse_block_node(parser);
 
@@ -549,8 +552,6 @@ static ast_node_t parse_empty_statement(parser_t* parser){
 	ast_node_t block_node = init_node(AST_BLOCK);
 	set_position(&block_node, current_token(parser));
 	block_node.as.block = (block_t){init_vector_tree()};
-
-	not_supported(parser, "an empty statement");
 
 	consume_token(parser, TOK_SEMI, "expected ';'.");
 
