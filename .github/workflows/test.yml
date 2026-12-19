@@ -1,0 +1,41 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: make test and make asan
+    runs-on: ubuntu-24.04
+    env:
+      LLVM_CONFIG: llvm-config-18
+      CLANG: clang-18
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LLVM 18 and clang 18
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            llvm-18-dev clang-18 libclang-rt-18-dev
+          sudo ln -sf /usr/bin/clang-18 /usr/local/bin/clang
+          clang --version
+          llvm-config-18 --version
+
+      - name: make test (gcc)
+        run: make test
+
+      - name: make clang
+        run: make clean && make clang
+
+      - name: make asan (clang, AddressSanitizer and UBSan)
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+        run: make asan
