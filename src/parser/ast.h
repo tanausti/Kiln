@@ -28,8 +28,8 @@ statement
     -> "return" expression ";"
      | declaration
      | if_statement
-     | while_statement                                            (not yet)
-     | for_statement                                              (not yet)
+     | while_statement
+     | for_statement
      | block                                                      (not yet as a statement)
      | ";"                                                        (not yet)
      | expression ";"
@@ -41,10 +41,10 @@ if_statement
     -> "if" "(" expression ")" body ( "else" body )?              (else: not yet)
 
 while_statement
-    -> "while" "(" expression ")" body                            (not yet)
+    -> "while" "(" expression ")" body
 
 for_statement
-    -> "for" "(" expression? ";" expression? ";" expression? ")" body    (not yet)
+    -> "for" "(" ( declaration | expression? ";" ) expression? ";" expression? ")" body
 
 body
     -> block
@@ -229,7 +229,7 @@ typedef struct if_statement {
 } if_statement_t;
 
 
-// not built yet: the parser reports "while loops are not supported yet"
+// "while (condition) body"
 typedef struct while_statement {
 
     ast_node_t* condition;
@@ -238,8 +238,9 @@ typedef struct while_statement {
 } while_statement_t;
 
 
-// not built yet: the parser reports "for loops are not supported yet".
-// init, condition and increment are NULL when the clause is empty.
+// "for (init; condition; increment) body". init is an AST_DECLARATION (scoped
+// to the loop) or an expression. init, condition and increment are NULL when
+// the clause is empty; an empty condition loops forever, as in C.
 typedef struct for_statement {
 
     ast_node_t* init;

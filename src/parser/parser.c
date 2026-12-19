@@ -429,8 +429,6 @@ ast_node_t parse_while(parser_t* parser){
 	ast_node_t while_node = init_node(AST_WHILE);
 	set_position(&while_node, current_token(parser));
 
-	not_supported(parser, "a while loop");
-
 	consume_token(parser, TOK_WHILE, "expected 'while'.");
 	consume_token(parser, TOK_LPARENTH, "expected '(' after 'while'.");
 
@@ -452,8 +450,6 @@ ast_node_t parse_for(parser_t* parser){
 
 	ast_node_t for_node = init_node(AST_FOR);
 	set_position(&for_node, current_token(parser));
-
-	not_supported(parser, "a for loop");
 
 	consume_token(parser, TOK_FOR, "expected 'for'.");
 	consume_token(parser, TOK_LPARENTH, "expected '(' after 'for'.");
@@ -505,7 +501,7 @@ ast_node_t parse_for(parser_t* parser){
 }
 
 
-//the body of an if (and later while and for). Braces are required for now.
+//the body of an if, while or for. Braces are required for now.
 ast_node_t parse_body(parser_t* parser){
 
 	if(check_token(parser, TOK_LBRACE)){

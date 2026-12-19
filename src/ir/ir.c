@@ -328,14 +328,33 @@ void declaration_to_llvm(declaration_t declaration, llvm_context_t* llvm_context
 
 	LLVMValueRef llvm_var_ptr = NULL;
 
+	//allocas go at the start of the entry block, so a declaration inside a
+	//loop reuses one stack slot instead of growing the stack every iteration
+	LLVMBasicBlockRef llvm_entry_block = LLVMGetEntryBasicBlock(llvm_context->current_function);
+	LLVMBuilderRef alloca_builder = LLVMCreateBuilderInContext(llvm_context->context);
+	LLVMValueRef llvm_first_instruction = LLVMGetFirstInstruction(llvm_entry_block);
+
+	if(llvm_first_instruction != NULL){
+
+		LLVMPositionBuilderBefore(alloca_builder, llvm_first_instruction);
+
+	}
+	else{
+
+		LLVMPositionBuilderAtEnd(alloca_builder, llvm_entry_block);
+
+	}
+
 	switch(declaration.primitive_type){
 
 		case PRIMITIVE_INT:
 		default:
-			llvm_var_ptr = LLVMBuildAlloca(llvm_context->builder, llvm_context->int_type, var_name);
+			llvm_var_ptr = LLVMBuildAlloca(alloca_builder, llvm_context->int_type, var_name);
 			break;
 
 	}
+
+	LLVMDisposeBuilder(alloca_builder);
 
 	append_var_ptr_ll_node(llvm_var_ptr, var_name, llvm_context);
 
@@ -379,26 +398,101 @@ void if_statement_to_llvm(if_statement_t if_statement, llvm_context_t* llvm_cont
 }
 
 
-//stub: the parser rejects while loops for now
+//cond: evaluate the condition and leave the loop when it is 0
+//body: the loop body, then back to cond
 void while_to_llvm(while_statement_t while_statement, llvm_context_t* llvm_context){
 
-	(void)while_statement;
-	(void)llvm_context;
+	LLVMValueRef llvm_function = llvm_context->current_function;
+	LLVMBasicBlockRef llvm_cond_block = LLVMAppendBasicBlockInContext(llvm_context->context, llvm_function, "while_cond");
+	LLVMBasicBlockRef llvm_body_block = LLVMAppendBasicBlockInContext(llvm_context->context, llvm_function, "while_body");
+	LLVMBasicBlockRef llvm_end_block = LLVMAppendBasicBlockInContext(llvm_context->context, llvm_function, "while_end");
 
-	fprintf(stderr, "Internal error: while loops are not supported yet\n");
-	exit(EXIT_FAILURE);
+	LLVMBuildBr(llvm_context->builder, llvm_cond_block);
+
+	LLVMPositionBuilderAtEnd(llvm_context->builder, llvm_cond_block);
+	LLVMValueRef llvm_condition_value_i1 = condition_node_to_llvm(while_statement.condition, llvm_context);
+	LLVMBuildCondBr(llvm_context->builder, llvm_condition_value_i1, llvm_body_block, llvm_end_block);
+
+	LLVMPositionBuilderAtEnd(llvm_context->builder, llvm_body_block);
+	statement_to_llvm(while_statement.body, llvm_context);
+
+	//the body may end in a different block (a nested if or loop), or in a return
+	if(!current_block_is_terminated(llvm_context)){
+
+		LLVMBuildBr(llvm_context->builder, llvm_cond_block);
+
+	}
+
+	LLVMPositionBuilderAtEnd(llvm_context->builder, llvm_end_block);
 
 }
 
 
-//stub: the parser rejects for loops for now
+//init runs once in the current block, then:
+//cond: evaluate the condition (always true when empty) and leave the loop when it is 0
+//body: the loop body, then step
+//step: the increment, then back to cond
 void for_to_llvm(for_statement_t for_statement, llvm_context_t* llvm_context){
 
-	(void)for_statement;
-	(void)llvm_context;
+	if(for_statement.init != NULL){
 
-	fprintf(stderr, "Internal error: for loops are not supported yet\n");
-	exit(EXIT_FAILURE);
+		if(for_statement.init->type == AST_DECLARATION){
+
+			declaration_to_llvm(for_statement.init->as.declaration, llvm_context);
+
+		}
+		else{
+
+			//the value is discarded
+			expression_to_llvm(for_statement.init, llvm_context);
+
+		}
+
+	}
+
+	LLVMValueRef llvm_function = llvm_context->current_function;
+	LLVMBasicBlockRef llvm_cond_block = LLVMAppendBasicBlockInContext(llvm_context->context, llvm_function, "for_cond");
+	LLVMBasicBlockRef llvm_body_block = LLVMAppendBasicBlockInContext(llvm_context->context, llvm_function, "for_body");
+	LLVMBasicBlockRef llvm_step_block = LLVMAppendBasicBlockInContext(llvm_context->context, llvm_function, "for_step");
+	LLVMBasicBlockRef llvm_end_block = LLVMAppendBasicBlockInContext(llvm_context->context, llvm_function, "for_end");
+
+	LLVMBuildBr(llvm_context->builder, llvm_cond_block);
+
+	LLVMPositionBuilderAtEnd(llvm_context->builder, llvm_cond_block);
+
+	if(for_statement.condition != NULL){
+
+		LLVMValueRef llvm_condition_value_i1 = condition_node_to_llvm(for_statement.condition, llvm_context);
+		LLVMBuildCondBr(llvm_context->builder, llvm_condition_value_i1, llvm_body_block, llvm_end_block);
+
+	}
+	else{
+
+		LLVMBuildBr(llvm_context->builder, llvm_body_block);
+
+	}
+
+	LLVMPositionBuilderAtEnd(llvm_context->builder, llvm_body_block);
+	statement_to_llvm(for_statement.body, llvm_context);
+
+	if(!current_block_is_terminated(llvm_context)){
+
+		LLVMBuildBr(llvm_context->builder, llvm_step_block);
+
+	}
+
+	LLVMPositionBuilderAtEnd(llvm_context->builder, llvm_step_block);
+
+	if(for_statement.increment != NULL){
+
+		//the value is discarded
+		expression_to_llvm(for_statement.increment, llvm_context);
+
+	}
+
+	LLVMBuildBr(llvm_context->builder, llvm_cond_block);
+
+	LLVMPositionBuilderAtEnd(llvm_context->builder, llvm_end_block);
 
 }
 
