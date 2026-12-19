@@ -15,14 +15,17 @@ Checks that a parsed program can be turned into IR. The program is invalid if:
   - a function is called but never defined (it may be defined later in the file)
   - a call passes a different number of arguments than the function has parameters
   - a variable is used before it is declared, or outside the block that declares it
-  - a variable name is declared twice in the same function
+  - a variable name is declared twice in the same scope
+  - a variable is used in its own initializer, as in "int x = x;"
   - the left side of "=" is not a variable, as in "1 = 2;"
 
-Parameters are variables declared at the start of the function's body.
-Variables belong to the function that declares them, and are visible from their
-declaration to the end of the block that declares them. A name can't be declared
-twice in one function, even in different blocks, because the IR stage keeps one
-variable per name per function.
+Variables follow C's block scoping. Each block is a scope, and a variable is
+visible from its declaration to the end of the block that declares it. A
+for-loop header is a scope of its own that holds the loop, so two loops can
+each declare "int i". Parameters share a scope with the outermost block of the
+function body, so "int f(int a){ int a; }" is an error, as in C. A name can be
+declared again in an inner scope, which hides the outer variable until the
+inner scope ends, or in a sibling scope.
 
 A function that can reach its end without "return" is not an error here: the IR
 stage adds an implicit "return 0", as C does for main.
@@ -46,11 +49,17 @@ typedef struct validate_context {
 	// every function defined in the program
 	name_list_t functions;
 
-	// every variable declared so far in the current function
+	// every variable declared so far in the current function (names may repeat)
 	name_list_t declared;
 
-	// variables visible at this point (a stack: leaving a block pops its names)
+	// variables visible at this point (a stack: leaving a scope pops its names)
 	name_list_t visible;
+
+	// index in visible where the innermost scope's names start
+	int scope_start;
+
+	// the variable whose initializer is being checked, or NULL
+	const char* initializing;
 
 	bool valid;
 
@@ -60,7 +69,18 @@ typedef struct validate_context {
 } validate_context_t;
 
 
+typedef struct scope_mark {
+
+	int visible_size;
+	int scope_start;
+
+} scope_mark_t;
+
+
+static scope_mark_t begin_scope(validate_context_t* context);
+static void end_scope(validate_context_t* context, scope_mark_t mark);
 static void validate_function(function_t function, validate_context_t* context);
+static void validate_statements(block_t block, validate_context_t* context);
 static void validate_block(block_t block, validate_context_t* context);
 static void validate_statement(ast_node_t* statement, validate_context_t* context);
 static void validate_declaration(ast_node_t* declaration_node, validate_context_t* context);
@@ -72,6 +92,7 @@ static void validate_error(validate_context_t* context, ast_node_t* node, const 
 
 static void name_list_add(name_list_t* list, char* name);
 static bool name_list_contains(name_list_t* list, const char* name);
+static bool name_list_contains_from(name_list_t* list, int start, const char* name);
 static void name_list_free(name_list_t* list);
 
 
@@ -97,7 +118,7 @@ bool validate_ast(ast_node_t ast){
 
 	vector_tree_t functions = program.function_list.vector_tree;
 
-	validate_context_t context = {{NULL, 0, 0}, {NULL, 0, 0}, {NULL, 0, 0}, true, &functions};
+	validate_context_t context = {{NULL, 0, 0}, {NULL, 0, 0}, {NULL, 0, 0}, 0, NULL, true, &functions};
 
 	// first pass: collect function names, so a function can call one defined after it
 	for(int i = 0; i < functions.size; i++){
@@ -151,8 +172,12 @@ static void validate_function(function_t function, validate_context_t* context){
 	// variables are local to their function
 	context->declared.size = 0;
 	context->visible.size = 0;
+	context->scope_start = 0;
 
-	// parameters are declared like variables, so two with one name are an error
+	// parameters and the body's outermost declarations share one scope, as in
+	// C, so a parameter and a variable with the same name are an error
+	scope_mark_t mark = begin_scope(context);
+
 	vector_tree_t parameters = function.function_prototype.parameters;
 
 	for(int i = 0; i < parameters.size; i++){
@@ -161,15 +186,33 @@ static void validate_function(function_t function, validate_context_t* context){
 
 	}
 
-	validate_block(function.body, context);
+	validate_statements(function.body, context);
+
+	end_scope(context, mark);
 
 }
 
 
-static void validate_block(block_t block, validate_context_t* context){
+//opens a scope: names declared until the matching end_scope belong to it
+static scope_mark_t begin_scope(validate_context_t* context){
 
-	// names declared in this block stop being visible at its end
-	int visible_at_start = context->visible.size;
+	scope_mark_t mark = {context->visible.size, context->scope_start};
+	context->scope_start = context->visible.size;
+	return mark;
+
+}
+
+
+//closes a scope: its names stop being visible, and the outer scope is current again
+static void end_scope(validate_context_t* context, scope_mark_t mark){
+
+	context->visible.size = mark.visible_size;
+	context->scope_start = mark.scope_start;
+
+}
+
+
+static void validate_statements(block_t block, validate_context_t* context){
 
 	for(int i = 0; i < block.statements.size; i++){
 
@@ -177,7 +220,14 @@ static void validate_block(block_t block, validate_context_t* context){
 
 	}
 
-	context->visible.size = visible_at_start;
+}
+
+
+static void validate_block(block_t block, validate_context_t* context){
+
+	scope_mark_t mark = begin_scope(context);
+	validate_statements(block, context);
+	end_scope(context, mark);
 
 }
 
@@ -237,16 +287,20 @@ static void validate_declaration(ast_node_t* declaration_node, validate_context_
 
 	declaration_t declaration = declaration_node->as.declaration;
 
-	// check the initializer before declaring the name, so "int x = x;" is an error
+	// in C the new variable is already in scope in its own initializer, so
+	// "int x = x;" reads an uninitialized value even when an outer x exists
 	if(declaration.initializer != NULL){
 
+		const char* outer_initializing = context->initializing;
+		context->initializing = declaration.name;
 		validate_expression(declaration.initializer, context);
+		context->initializing = outer_initializing;
 
 	}
 
-	if(name_list_contains(&context->declared, declaration.name)){
+	if(name_list_contains_from(&context->visible, context->scope_start, declaration.name)){
 
-		validate_error(context, declaration_node, "variable '%s' is already declared in this function.", declaration.name);
+		validate_error(context, declaration_node, "variable '%s' is already declared in this scope.", declaration.name);
 		return;
 
 	}
@@ -257,10 +311,11 @@ static void validate_declaration(ast_node_t* declaration_node, validate_context_
 }
 
 
-//a variable declared in the init clause is visible only inside the loop
+//the header is a scope of its own: a variable declared in the init clause is
+//visible only inside the loop, and a block body is a scope nested inside it
 static void validate_for(for_statement_t for_statement, validate_context_t* context){
 
-	int visible_at_start = context->visible.size;
+	scope_mark_t mark = begin_scope(context);
 
 	if(for_statement.init != NULL){
 
@@ -291,7 +346,7 @@ static void validate_for(for_statement_t for_statement, validate_context_t* cont
 
 	validate_statement(for_statement.body, context);
 
-	context->visible.size = visible_at_start;
+	end_scope(context, mark);
 
 }
 
@@ -307,6 +362,13 @@ static void validate_expression(ast_node_t* expression, validate_context_t* cont
 				if(primary.type == PRIMARY_VARIABLE){
 
 					char* name = primary.as.variable.name;
+
+					if(context->initializing != NULL && strcmp(name, context->initializing) == 0){
+
+						validate_error(context, expression, "variable '%s' is used in its own initializer.", name);
+						break;
+
+					}
 
 					if(name_list_contains(&context->visible, name)){
 
@@ -472,7 +534,15 @@ static void name_list_add(name_list_t* list, char* name){
 
 static bool name_list_contains(name_list_t* list, const char* name){
 
-	for(int i = 0; i < list->size; i++){
+	return name_list_contains_from(list, 0, name);
+
+}
+
+
+//whether name is among the list's entries from index start to the end
+static bool name_list_contains_from(name_list_t* list, int start, const char* name){
+
+	for(int i = start; i < list->size; i++){
 
 		if(strcmp(list->names[i], name) == 0){
 

@@ -213,7 +213,7 @@ void parameters_to_llvm(vector_tree_t parameters, LLVMValueRef llvm_function, ll
 		LLVMValueRef llvm_var_ptr = LLVMBuildAlloca(llvm_context->builder, llvm_context->int_type, var_name);
 		LLVMBuildStore(llvm_context->builder, LLVMGetParam(llvm_function, i), llvm_var_ptr);
 
-		append_var_ptr_ll_node(llvm_var_ptr, var_name, llvm_context);
+		push_var_ptr_ll_node(llvm_var_ptr, var_name, llvm_context);
 
 	}
 
@@ -288,7 +288,10 @@ bool current_block_is_terminated(llvm_context_t* llvm_context){
 }
 
 
+//a block is a scope: variables it declares are dropped from lookup at its end
 void block_to_llvm(block_t block, llvm_context_t* llvm_context){
+
+	var_ptr_ll_node_t* scope_start = llvm_context->var_ptr_ll_head;
 
 	for(int i = 0; i < block.statements.size; i++){
 
@@ -304,6 +307,8 @@ void block_to_llvm(block_t block, llvm_context_t* llvm_context){
 		statement_to_llvm(block.statements.children[i], llvm_context);
 
 	}
+
+	pop_var_ptrs_to(scope_start, llvm_context);
 
 }
 
@@ -361,6 +366,7 @@ void return_to_llvm(return_statement_t return_statement, llvm_context_t* llvm_co
 }
 
 
+//every declaration gets its own stack slot, even when it reuses a name
 void declaration_to_llvm(declaration_t declaration, llvm_context_t* llvm_context){
 
 	char* var_name = strdup(declaration.name);
@@ -395,7 +401,7 @@ void declaration_to_llvm(declaration_t declaration, llvm_context_t* llvm_context
 
 	LLVMDisposeBuilder(alloca_builder);
 
-	append_var_ptr_ll_node(llvm_var_ptr, var_name, llvm_context);
+	push_var_ptr_ll_node(llvm_var_ptr, var_name, llvm_context);
 
 	if(declaration.initializer != NULL){
 
@@ -504,7 +510,10 @@ void while_to_llvm(while_statement_t while_statement, llvm_context_t* llvm_conte
 //cond: evaluate the condition (always true when empty) and leave the loop when it is 0
 //body: the loop body, then step
 //step: the increment, then back to cond
+//The header is a scope: a variable declared in init is dropped from lookup after the loop.
 void for_to_llvm(for_statement_t for_statement, llvm_context_t* llvm_context){
+
+	var_ptr_ll_node_t* scope_start = llvm_context->var_ptr_ll_head;
 
 	if(for_statement.init != NULL){
 
@@ -566,6 +575,8 @@ void for_to_llvm(for_statement_t for_statement, llvm_context_t* llvm_context){
 
 	LLVMPositionBuilderAtEnd(llvm_context->builder, llvm_end_block);
 
+	pop_var_ptrs_to(scope_start, llvm_context);
+
 }
 
 
@@ -579,31 +590,33 @@ LLVMValueRef condition_node_to_llvm(ast_node_t* condition_node, llvm_context_t* 
 }
 
 
-void append_var_ptr_ll_node(LLVMValueRef llvm_var_ptr, char* var_name, llvm_context_t* llvm_context){
+//pushes onto the front of the list, so the newest declaration of a name is found first
+void push_var_ptr_ll_node(LLVMValueRef llvm_var_ptr, char* var_name, llvm_context_t* llvm_context){
 
 	var_ptr_ll_node_t* new_node = malloc(sizeof(*new_node));
-	*new_node = (var_ptr_ll_node_t){var_name, llvm_var_ptr, NULL};
-
-	if(llvm_context->var_ptr_ll_head == NULL){
-
-		llvm_context->var_ptr_ll_head = new_node;
-		return;
-
-	}
-
-	var_ptr_ll_node_t* tail = llvm_context->var_ptr_ll_head;
-
-	while(tail->next != NULL){
-
-		tail = tail->next;
-
-	}
-
-	tail->next = new_node;
+	*new_node = (var_ptr_ll_node_t){var_name, llvm_var_ptr, llvm_context->var_ptr_ll_head};
+	llvm_context->var_ptr_ll_head = new_node;
 
 }
 
 
+//frees the variables declared since scope_start was the head, ending their scope
+void pop_var_ptrs_to(var_ptr_ll_node_t* scope_start, llvm_context_t* llvm_context){
+
+	while(llvm_context->var_ptr_ll_head != scope_start && llvm_context->var_ptr_ll_head != NULL){
+
+		var_ptr_ll_node_t* top = llvm_context->var_ptr_ll_head;
+		llvm_context->var_ptr_ll_head = top->next;
+
+		free(top->name);
+		free(top);
+
+	}
+
+}
+
+
+//the innermost visible variable with this name
 LLVMValueRef var_ptr_from_name(char* desired_name, llvm_context_t* llvm_context){
 
 	var_ptr_ll_node_t* curr = llvm_context->var_ptr_ll_head;

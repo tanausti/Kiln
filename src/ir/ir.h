@@ -33,7 +33,8 @@ typedef struct function_ll_node{
 }function_ll_node_t;
 
 
-//variables are scoped per function: the list is cleared at the start of each function
+//the variables visible at this point, innermost first: a declaration pushes a
+//node, and leaving a block or for loop pops the nodes it pushed
 typedef struct var_ptr_ll_node{
 
 	char* name;
@@ -63,7 +64,8 @@ void if_statement_to_llvm(if_statement_t if_statement, llvm_context_t* llvm_cont
 void while_to_llvm(while_statement_t while_statement, llvm_context_t* llvm_context);
 void for_to_llvm(for_statement_t for_statement, llvm_context_t* llvm_context);
 LLVMValueRef condition_node_to_llvm(ast_node_t* condition_node, llvm_context_t* llvm_context);
-void append_var_ptr_ll_node(LLVMValueRef llvm_var_ptr, char* var_name, llvm_context_t* llvm_context);
+void push_var_ptr_ll_node(LLVMValueRef llvm_var_ptr, char* var_name, llvm_context_t* llvm_context);
+void pop_var_ptrs_to(var_ptr_ll_node_t* scope_start, llvm_context_t* llvm_context);
 LLVMValueRef var_ptr_from_name(char* desired_name, llvm_context_t* llvm_context);
 LLVMValueRef expression_to_llvm(ast_node_t* expression_node, llvm_context_t* llvm_context);
 LLVMValueRef binary_expression_to_llvm(binary_expression_t binary_expression, llvm_context_t* llvm_context);
