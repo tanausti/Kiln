@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <stdbool.h>
 #include <string.h>
 #include "../ir/ir.h"
@@ -7,62 +8,104 @@
 #include "../parser/validate_ast.h"
 #include "../parser/free_ast.h"
 
+
+static void print_usage(const char* program_name){
+
+	fprintf(stderr, "Usage: %s input.c [output[.ll]]\n", program_name);
+	fprintf(stderr, "Writes LLVM IR to the output file (default out.ll). \".ll\" is added if the name doesn't end in it.\n");
+
+}
+
+
+static bool ends_with(const char* str, const char* suffix){
+
+	size_t str_len = strlen(str);
+	size_t suffix_len = strlen(suffix);
+
+	return str_len >= suffix_len && strcmp(str + str_len - suffix_len, suffix) == 0;
+
+}
+
+
 int main(int argc, char* argv[]){
 
-	if(argc == 0){
+	const char* program_name = (argc > 0 && argv[0] != NULL) ? argv[0] : "compiler";
+
+	if(argc < 2){
 
 		fprintf(stderr, "Error: Please provide the input file that you would like to compile!\n");
+		print_usage(program_name);
 		return 1;
 
 	}
 	else if(argc > 3){
 
 		fprintf(stderr, "Error: Too many command line arguments! Please provide an input file and optionally an output file name.\n");
+		print_usage(program_name);
 		return 1;
 
 	}
 
 
-	char* output_filename;
+	const char* input_filename = argv[1];
 
-	if(argc == 3){
+	if(!ends_with(input_filename, ".c")){
 
-		output_filename = argv[2];
-		strcat(output_filename, ".ll");
-
-	}
-	else{
-
-		output_filename = "out.ll";
-	}
-
-
-	
-	
-	int len = strlen(argv[1]);
-
-	
-	if(argv[1][len - 2] != '.' || argv[1][len - 1] != 'c'){
-
-		fprintf(stderr, "Error: Input file must end in "".c"".\n");
+		fprintf(stderr, "Error: Input file must end in \".c\".\n");
 		return 1;
 
 	}
-	
 
-	FILE* input = fopen(argv[1], "r");
+
+	// The output name is copied, never written into argv.
+	const char* requested_output = (argc == 3) ? argv[2] : "out.ll";
+
+	if(requested_output[0] == '\0'){
+
+		fprintf(stderr, "Error: Output file name is empty.\n");
+		return 1;
+
+	}
+
+	const char* extension = ends_with(requested_output, ".ll") ? "" : ".ll";
+	size_t output_size = strlen(requested_output) + strlen(extension) + 1;
+	char* output_filename = malloc(output_size);
+
+	if(output_filename == NULL){
+
+		fprintf(stderr, "Error: Out of memory.\n");
+		return 1;
+
+	}
+
+	snprintf(output_filename, output_size, "%s%s", requested_output, extension);
+
+
+	FILE* input = fopen(input_filename, "r");
+
+	if(input == NULL){
+
+		perror(input_filename);
+		free(output_filename);
+		return 1;
+
+	}
 
 	ast_node_t ast = build_ast(input);
-	
-	if(validate_ast(ast)){
+	fclose(input);
+
+	// validate_ast() also fails when the lexer or parser reported errors.
+	bool valid = validate_ast(ast);
+
+	if(valid){
 
 		generate_llvm_to_file(output_filename, ast);
 
 	}
 
-	fclose(input);
 	free_ast(ast);
-	return 0;
+	free(output_filename);
 
+	return valid ? 0 : 1;
 
 }
