@@ -32,7 +32,7 @@ The pipeline is lexer, parser (builds the AST), validate_ast, then IR generation
 
 ## Tests
 
-`make test` builds the compiler and runs `test/compare.sh`, which compiles each `test/programs/*.c` with Kiln and with clang, runs both, and fails if stdout or the exit code differs. Pass file paths to `test/compare.sh` to run only those programs.
+`make test` builds the compiler and runs `test/compare.sh`, which compiles each `test/programs/*.c` with Kiln and with clang, runs both, and fails if stdout or the exit code differs. Pass file paths to `test/compare.sh` to run only those programs. GitHub Actions (`.github/workflows/test.yml`) runs `make test` and `make asan` on every pull request; wait for it to pass before merging.
 
 To add a test, add a `.c` file to `test/programs/`. Use only features Kiln supports, avoid undefined behavior (clang is the reference), and report results through `main`'s exit code (0 to 255) until Kiln supports output.
 
