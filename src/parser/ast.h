@@ -63,16 +63,16 @@ logical_and
     -> equality ( "&&" equality )*                                (not yet)
 
 equality
-    -> comparison ( ( "==" | "!=" ) comparison )*                 (not yet)
+    -> comparison ( ( "==" | "!=" ) comparison )*
 
 comparison
-    -> term ( ( "<" | "<=" | ">" | ">=" ) term )*                 (not yet)
+    -> term ( ( "<" | "<=" | ">" | ">=" ) term )*
 
 term
-    -> factor ( ( "+" | "-" ) factor )*                           ("-": not yet)
+    -> factor ( ( "+" | "-" ) factor )*
 
 factor
-    -> unary ( ( "*" | "/" | "%" ) unary )*                       (not yet)
+    -> unary ( ( "*" | "/" | "%" ) unary )*
 
 unary
     -> ( "-" | "!" ) unary
