@@ -16,10 +16,10 @@ function
 
 function_prototype
     -> "int" IDENTIFIER "(" ")"
-     | "int" IDENTIFIER "(" parameter ( "," parameter )* ")"     (not yet)
+     | "int" IDENTIFIER "(" parameter ( "," parameter )* ")"
 
 parameter
-    -> "int" IDENTIFIER                                           (not yet)
+    -> "int" IDENTIFIER
 
 block
     -> "{" statement* "}"
@@ -82,7 +82,7 @@ primary
     -> INTEGER
      | IDENTIFIER
      | IDENTIFIER "(" ")"
-     | IDENTIFIER "(" expression ( "," expression )* ")"          (not yet)
+     | IDENTIFIER "(" expression ( "," expression )* ")"
      | "(" expression ")"                                         (not yet)
 
 Comments ("//" and block comments) are skipped by the lexer.
@@ -126,6 +126,9 @@ typedef struct func_call {
 
     primitive_type_t primitive_type;
     char* callee;
+
+    // one expression node per argument, in order; empty for "f()"
+    vector_tree_t arguments;
 
 } func_call_t;
 
@@ -171,6 +174,9 @@ typedef struct function_prototype {
 
     primitive_type_t primitive_type;
     char* function_name;
+
+    // one AST_DECLARATION node (with no initializer) per parameter, in order
+    vector_tree_t parameters;
 
 } function_prototype_t;
 

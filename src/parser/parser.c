@@ -139,6 +139,7 @@ ast_node_t parse_function_node(parser_t* parser){
 	{
 		function_node = init_error_node();
 
+		free_function_prototype(function_prototype);
 		free_block(body);
 
 	}
@@ -159,7 +160,8 @@ ast_node_t parse_function_node(parser_t* parser){
 }
 
 
-//"int" IDENTIFIER "(" ")". function_name is NULL if the header is broken.
+//"int" IDENTIFIER "(" ( parameter ( "," parameter )* )? ")".
+//function_name is NULL if the header is broken.
 function_prototype_t parse_function_prototype(parser_t* parser){
 
 	primitive_type_t function_type = PRIMITIVE_INT;
@@ -199,19 +201,82 @@ function_prototype_t parse_function_prototype(parser_t* parser){
 
 	consume_token(parser, TOK_LPARENTH, "expected token '('");
 
+	vector_tree_t parameters = init_vector_tree();
+
 	if(!check_token(parser, TOK_RPARENTH) && !check_token(parser, TOK_LBRACE)){
 
-		not_supported(parser, "a function parameter");
-		skip_to_closing_paren(parser);
+		parse_parameters(parser, &parameters);
 
 	}
 
 	consume_token(parser, TOK_RPARENTH, "expected token ')'");
 
 
-	function_prototype_t function_prototype = (function_prototype_t){function_type, function_name};
+	function_prototype_t function_prototype = (function_prototype_t){function_type, function_name, parameters};
 
 	return function_prototype;
+
+}
+
+
+//parameter ( "," parameter )*, appending one AST_DECLARATION per parameter.
+//On a broken parameter, reports it and skips to the closing ')'.
+void parse_parameters(parser_t* parser, vector_tree_t* parameters){
+
+	do{
+
+		ast_node_t parameter = parse_parameter(parser);
+
+		if(parameter.type == AST_ERROR){
+
+			skip_to_closing_paren(parser);
+			return;
+
+		}
+
+		vec_tree_add_right_child(parameters, parameter);
+
+	} while(match_token(parser, 1, TOK_COMMA));
+
+}
+
+
+//"int" IDENTIFIER, as an AST_DECLARATION positioned at the name
+ast_node_t parse_parameter(parser_t* parser){
+
+	if(!check_token(parser, TOK_INT_TYPE)){
+
+		syntax_error(parser, "expected 'int' before parameter name.");
+		return init_error_node();
+
+	}
+
+	pop_token_node(&parser->curr);
+
+	if(check_token(parser, TOK_ERROR)){
+
+		//the lexer has already reported this token (e.g. a name that is too long)
+		pop_token_node(&parser->curr);
+		return init_error_node();
+
+	}
+
+	if(!check_token(parser, TOK_IDENTIFIER)){
+
+		syntax_error(parser, "expected parameter name after 'int'.");
+		return init_error_node();
+
+	}
+
+	ast_node_t parameter_node = init_node(AST_DECLARATION);
+	set_position(&parameter_node, current_token(parser));
+
+	char* name = strdup(current_token(parser)->string);
+	pop_token_node(&parser->curr);
+
+	parameter_node.as.declaration = (declaration_t){PRIMITIVE_INT, name, NULL};
+
+	return parameter_node;
 
 }
 
@@ -814,8 +879,7 @@ ast_node_t parse_primary_node(parser_t* parser){
 
 			if(!check_token(parser, TOK_RPARENTH)){
 
-				not_supported(parser, "a function call with arguments");
-				skip_to_closing_paren(parser);
+				parse_arguments(parser, &primary.as.func_call.arguments);
 
 			}
 
@@ -869,9 +933,31 @@ ast_node_t parse_primary_node(parser_t* parser){
 
 
 
+//expression ( "," expression )*, appending each argument to arguments
+void parse_arguments(parser_t* parser, vector_tree_t* arguments){
+
+	do{
+
+		ast_node_t argument = parse_expression(parser);
+		bool broken = (argument.type == AST_ERROR);
+
+		vec_tree_add_right_child(arguments, argument);
+
+		if(broken){
+
+			skip_to_closing_paren(parser);
+			return;
+
+		}
+
+	} while(match_token(parser, 1, TOK_COMMA));
+
+}
+
+
 primary_t parse_primary_func_call(char* identifier_name){
 
-	func_call_t func_call = (func_call_t){PRIMITIVE_INT, identifier_name};
+	func_call_t func_call = (func_call_t){PRIMITIVE_INT, identifier_name, init_vector_tree()};
 	
 	return (primary_t){PRIMARY_FUNC_CALL, .as.func_call = func_call};
 

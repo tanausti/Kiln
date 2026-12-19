@@ -13,10 +13,12 @@ Checks that a parsed program can be turned into IR. The program is invalid if:
   - the parser or lexer reported any error (they already printed it)
   - two functions have the same name
   - a function is called but never defined (it may be defined later in the file)
+  - a call passes a different number of arguments than the function has parameters
   - a variable is used before it is declared, or outside the block that declares it
   - a variable name is declared twice in the same function
   - the left side of "=" is not a variable, as in "1 = 2;"
 
+Parameters are variables declared at the start of the function's body.
 Variables belong to the function that declares them, and are visible from their
 declaration to the end of the block that declares them. A name can't be declared
 twice in one function, even in different blocks, because the IR stage keeps one
@@ -52,6 +54,9 @@ typedef struct validate_context {
 
 	bool valid;
 
+	// the program's function nodes, to look up a callee's parameters
+	vector_tree_t* function_nodes;
+
 } validate_context_t;
 
 
@@ -61,6 +66,7 @@ static void validate_statement(ast_node_t* statement, validate_context_t* contex
 static void validate_declaration(ast_node_t* declaration_node, validate_context_t* context);
 static void validate_expression(ast_node_t* expression, validate_context_t* context);
 static void validate_binary_expression(ast_node_t* expression, validate_context_t* context);
+static void validate_func_call(ast_node_t* expression, validate_context_t* context);
 static void validate_error(validate_context_t* context, ast_node_t* node, const char* format, const char* name);
 
 static void name_list_add(name_list_t* list, char* name);
@@ -88,9 +94,9 @@ bool validate_ast(ast_node_t ast){
 
 	}
 
-	validate_context_t context = {{NULL, 0, 0}, {NULL, 0, 0}, {NULL, 0, 0}, true};
-
 	vector_tree_t functions = program.function_list.vector_tree;
+
+	validate_context_t context = {{NULL, 0, 0}, {NULL, 0, 0}, {NULL, 0, 0}, true, &functions};
 
 	// first pass: collect function names, so a function can call one defined after it
 	for(int i = 0; i < functions.size; i++){
@@ -144,6 +150,15 @@ static void validate_function(function_t function, validate_context_t* context){
 	// variables are local to their function
 	context->declared.size = 0;
 	context->visible.size = 0;
+
+	// parameters are declared like variables, so two with one name are an error
+	vector_tree_t parameters = function.function_prototype.parameters;
+
+	for(int i = 0; i < parameters.size; i++){
+
+		validate_declaration(parameters.children[i], context);
+
+	}
 
 	validate_block(function.body, context);
 
@@ -265,13 +280,7 @@ static void validate_expression(ast_node_t* expression, validate_context_t* cont
 				}
 				else if(primary.type == PRIMARY_FUNC_CALL){
 
-					char* name = primary.as.func_call.callee;
-
-					if(!name_list_contains(&context->functions, name)){
-
-						validate_error(context, expression, "call to undefined function '%s'.", name);
-
-					}
+					validate_func_call(expression, context);
 
 				}
 
@@ -318,6 +327,54 @@ static void validate_binary_expression(ast_node_t* expression, validate_context_
 
 	validate_expression(binary_expression.left, context);
 	validate_expression(binary_expression.right, context);
+
+}
+
+
+//the callee exists and takes as many parameters as the call passes arguments
+static void validate_func_call(ast_node_t* expression, validate_context_t* context){
+
+	func_call_t func_call = expression->as.primary.as.func_call;
+
+	for(int i = 0; i < func_call.arguments.size; i++){
+
+		validate_expression(func_call.arguments.children[i], context);
+
+	}
+
+	if(!name_list_contains(&context->functions, func_call.callee)){
+
+		validate_error(context, expression, "call to undefined function '%s'.", func_call.callee);
+		return;
+
+	}
+
+	// the first definition is the one calls go to, as in the IR stage
+	for(int i = 0; i < context->function_nodes->size; i++){
+
+		ast_node_t* function_node = context->function_nodes->children[i];
+
+		if(function_node->type != AST_FUNCTION || strcmp(function_node->as.function.function_prototype.function_name, func_call.callee) != 0){
+
+			continue;
+
+		}
+
+		int expected = function_node->as.function.function_prototype.parameters.size;
+
+		if(func_call.arguments.size != expected){
+
+			context->valid = false;
+			fprintf(stderr, "Error (%d, %d): function '%s' takes %d argument%s, but %d %s given.\n",
+				expression->line, expression->column, func_call.callee,
+				expected, (expected == 1) ? "" : "s",
+				func_call.arguments.size, (func_call.arguments.size == 1) ? "was" : "were");
+
+		}
+
+		return;
+
+	}
 
 }
 

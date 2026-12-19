@@ -113,6 +113,7 @@ void free_function(function_t function){
 void free_function_prototype(function_prototype_t function_prototype){
 
 	free(function_prototype.function_name);
+	free_vector_tree(function_prototype.parameters);
 
 }
 
@@ -200,6 +201,7 @@ void free_primary(primary_t primary){
 void free_func_call(func_call_t func_call){
 
 	free(func_call.callee);
+	free_vector_tree(func_call.arguments);
 
 }
 
@@ -207,5 +209,19 @@ void free_func_call(func_call_t func_call){
 void free_variable(variable_t variable){
 
 	free(variable.name);
+
+}
+
+
+//frees every child and the vector's array
+void free_vector_tree(vector_tree_t vector_tree){
+
+	for(int i = 0; i < vector_tree.size; i++){
+
+		free_ast_child(vector_tree.children[i]);
+
+	}
+
+	free(vector_tree.children);
 
 }
