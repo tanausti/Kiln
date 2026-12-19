@@ -459,7 +459,7 @@ ast_node_t parse_expression_statement(parser_t* parser){
 }
 
 
-//"if" "(" expression ")" body
+//"if" "(" expression ")" body ( "else" ( if_statement | body ) )?
 ast_node_t parse_if_statement_node(parser_t* parser){
 
 	ast_node_t if_statement_node = init_node(AST_IF_STATEMENT);
@@ -474,15 +474,27 @@ ast_node_t parse_if_statement_node(parser_t* parser){
 
 	ast_node_t body = parse_body(parser);
 
-	if_statement_node.as.if_statement = (if_statement_t){box(condition_node), box(body)};
+	ast_node_t* else_body = NULL;
 
 	if(check_token(parser, TOK_ELSE)){
 
-		not_supported(parser, "'else'");
-		pop_token_node(&parser->curr);
-		free_ast_child(box(parse_body(parser)));
+		consume_token(parser, TOK_ELSE, "expected 'else'.");
+
+		//"else if" chains nest: the else branch is the next if statement
+		if(check_token(parser, TOK_IF)){
+
+			else_body = box(parse_if_statement_node(parser));
+
+		}
+		else{
+
+			else_body = box(parse_body(parser));
+
+		}
 
 	}
+
+	if_statement_node.as.if_statement = (if_statement_t){box(condition_node), box(body), else_body};
 
 	return if_statement_node;
 }
@@ -570,7 +582,8 @@ ast_node_t parse_for(parser_t* parser){
 }
 
 
-//the body of an if (and later while and for). Braces are required for now.
+//the body of an if, while or for: a block, or any other single statement
+//except a declaration, which C doesn't allow there
 ast_node_t parse_body(parser_t* parser){
 
 	if(check_token(parser, TOK_LBRACE)){
@@ -579,7 +592,11 @@ ast_node_t parse_body(parser_t* parser){
 
 	}
 
-	not_supported(parser, "a body without braces");
+	if(check_token(parser, TOK_INT_TYPE)){
+
+		syntax_error(parser, "a declaration can't be the body of an if or a loop; wrap it in braces.");
+
+	}
 
 	return parse_statement(parser);
 
@@ -588,8 +605,6 @@ ast_node_t parse_body(parser_t* parser){
 
 //"{" statement* "}" used as a statement
 static ast_node_t parse_block_statement(parser_t* parser){
-
-	not_supported(parser, "a block as a statement");
 
 	return parse_block_node(parser);
 
@@ -602,8 +617,6 @@ static ast_node_t parse_empty_statement(parser_t* parser){
 	ast_node_t block_node = init_node(AST_BLOCK);
 	set_position(&block_node, current_token(parser));
 	block_node.as.block = (block_t){init_vector_tree()};
-
-	not_supported(parser, "an empty statement");
 
 	consume_token(parser, TOK_SEMI, "expected ';'.");
 
@@ -673,7 +686,7 @@ ast_node_t parse_assignment(parser_t* parser){
 
 static const operator_entry_t logical_or_operators[] = {
 
-	{TOK_OR_OR, BINOP_LOGICAL_OR, false},
+	{TOK_OR_OR, BINOP_LOGICAL_OR, true},
 
 };
 
@@ -697,7 +710,7 @@ ast_node_t parse_logical_or(parser_t* parser){
 
 static const operator_entry_t logical_and_operators[] = {
 
-	{TOK_AND_AND, BINOP_LOGICAL_AND, false},
+	{TOK_AND_AND, BINOP_LOGICAL_AND, true},
 
 };
 
@@ -721,8 +734,8 @@ ast_node_t parse_logical_and(parser_t* parser){
 
 static const operator_entry_t equality_operators[] = {
 
-	{TOK_EQ, BINOP_EQ, false},
-	{TOK_NE, BINOP_NE, false},
+	{TOK_EQ, BINOP_EQ, true},
+	{TOK_NE, BINOP_NE, true},
 
 };
 
@@ -746,10 +759,10 @@ ast_node_t parse_equality(parser_t* parser){
 
 static const operator_entry_t comparison_operators[] = {
 
-	{TOK_LT, BINOP_LT, false},
-	{TOK_LE, BINOP_LE, false},
-	{TOK_GT, BINOP_GT, false},
-	{TOK_GE, BINOP_GE, false},
+	{TOK_LT, BINOP_LT, true},
+	{TOK_LE, BINOP_LE, true},
+	{TOK_GT, BINOP_GT, true},
+	{TOK_GE, BINOP_GE, true},
 
 };
 
@@ -774,7 +787,7 @@ ast_node_t parse_comparison(parser_t* parser){
 static const operator_entry_t term_operators[] = {
 
 	{TOK_PLUS, BINOP_ADD, true},
-	{TOK_MINUS, BINOP_SUB, false},
+	{TOK_MINUS, BINOP_SUB, true},
 
 };
 
@@ -799,9 +812,9 @@ ast_node_t parse_term(parser_t* parser){
 
 static const operator_entry_t factor_operators[] = {
 
-	{TOK_STAR, BINOP_MUL, false},
-	{TOK_SLASH, BINOP_DIV, false},
-	{TOK_PERCENT, BINOP_MOD, false},
+	{TOK_STAR, BINOP_MUL, true},
+	{TOK_SLASH, BINOP_DIV, true},
+	{TOK_PERCENT, BINOP_MOD, true},
 
 };
 

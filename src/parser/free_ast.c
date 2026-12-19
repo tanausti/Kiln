@@ -143,6 +143,7 @@ void free_if_statement(if_statement_t if_statement){
 
 	free_ast_child(if_statement.condition_node);
 	free_ast_child(if_statement.body);
+	free_ast_child(if_statement.else_body);
 
 }
 
