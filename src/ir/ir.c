@@ -715,16 +715,21 @@ LLVMValueRef logical_expression_to_llvm(binary_expression_t binary_expression, l
 LLVMValueRef unary_expression_to_llvm(unary_expression_t unary_expression, llvm_context_t* llvm_context){
 
 	LLVMValueRef llvm_operand = expression_to_llvm(unary_expression.operand, llvm_context);
-
-	(void)llvm_operand;
+	LLVMBuilderRef builder = llvm_context->builder;
 
 	switch(unary_expression.op){
 
 		case UNOP_NEGATE:
-			break;
+			return LLVMBuildNeg(builder, llvm_operand, "neg");
 
-		case UNOP_NOT:
-			break;
+		case UNOP_NOT:{
+
+			//!x is 1 when x is 0, else 0, as an int
+			LLVMValueRef llvm_zero = LLVMConstInt(llvm_context->int_type, 0, 0);
+			LLVMValueRef llvm_is_zero = LLVMBuildICmp(builder, LLVMIntEQ, llvm_operand, llvm_zero, "is_zero");
+			return LLVMBuildZExt(builder, llvm_is_zero, llvm_context->int_type, "not");
+
+		}
 
 	}
 
