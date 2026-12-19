@@ -119,24 +119,51 @@ void program_to_llvm(program_t program, llvm_context_t* llvm_context){
 void function_list_to_llvm(function_list_t function_list, llvm_context_t* llvm_context){
 
 	int num_functions = function_list.vector_tree.size;
+	ast_node_t** function_nodes = function_list.vector_tree.children;
 
-	//first pass: declare every function, so a function can call one defined later
+	//first pass: declare every defined function, so a function can call one defined later
 	for(int i = 0; i < num_functions; i++){
 
-		function_t function = function_list.vector_tree.children[i]->as.function;
-		LLVMValueRef llvm_function = function_declaration_to_llvm(function.function_prototype, llvm_context);
-		append_function_ll_node(llvm_function, llvm_context);
+		if(function_nodes[i]->type == AST_FUNCTION){
+
+			LLVMValueRef llvm_function = function_declaration_to_llvm(function_nodes[i]->as.function.function_prototype, llvm_context);
+			append_function_ll_node(llvm_function, llvm_context);
+
+		}
 
 	}
 
-	//second pass: generate the bodies, in the same order as the declarations
-	function_ll_node_t* function_ll_curr = llvm_context->function_ll_head;
-
+	//then the functions that are only declared, such as printf, which the
+	//linker finds in the C library. validate_ast has checked that every
+	//declaration of a name has the same parameters, so the first one is used.
 	for(int i = 0; i < num_functions; i++){
 
-		function_t function = function_list.vector_tree.children[i]->as.function;
-		function_to_llvm(function, function_ll_curr->function, llvm_context);
-		function_ll_curr = function_ll_curr->next;
+		if(function_nodes[i]->type != AST_FUNCTION_DECLARATION){
+
+			continue;
+
+		}
+
+		function_prototype_t prototype = function_nodes[i]->as.function_declaration;
+
+		if(LLVMGetNamedFunction(llvm_context->module, prototype.function_name) == NULL){
+
+			LLVMValueRef llvm_function = function_declaration_to_llvm(prototype, llvm_context);
+			append_function_ll_node(llvm_function, llvm_context);
+
+		}
+
+	}
+
+	//second pass: generate the bodies
+	for(int i = 0; i < num_functions; i++){
+
+		if(function_nodes[i]->type == AST_FUNCTION){
+
+			function_t function = function_nodes[i]->as.function;
+			function_to_llvm(function, function_from_name(function.function_prototype.function_name, llvm_context), llvm_context);
+
+		}
 
 	}
 
@@ -156,17 +183,19 @@ LLVMValueRef function_declaration_to_llvm(function_prototype_t function_prototyp
 
 	}
 
-	//every parameter is an int
+	//every parameter is an int, except a declared function's "const char *"
+	//parameters, which are pointers
 	int num_parameters = function_prototype.parameters.size;
 	LLVMTypeRef* llvm_parameter_types = malloc((num_parameters > 0 ? num_parameters : 1) * sizeof(LLVMTypeRef));
 
 	for(int i = 0; i < num_parameters; i++){
 
-		llvm_parameter_types[i] = llvm_context->int_type;
+		bool is_string = (function_prototype.parameters.children[i]->as.declaration.primitive_type == PRIMITIVE_STRING);
+		llvm_parameter_types[i] = is_string ? LLVMPointerTypeInContext(llvm_context->context, 0) : llvm_context->int_type;
 
 	}
 
-	LLVMTypeRef llvm_function_type = LLVMFunctionType(llvm_return_type, llvm_parameter_types, num_parameters, 0);
+	LLVMTypeRef llvm_function_type = LLVMFunctionType(llvm_return_type, llvm_parameter_types, num_parameters, function_prototype.is_variadic);
 	free(llvm_parameter_types);
 
 	LLVMValueRef llvm_function = LLVMAddFunction(llvm_context->module, function_prototype.function_name, llvm_function_type);
@@ -668,6 +697,13 @@ LLVMValueRef primary_to_llvm(primary_t primary, llvm_context_t* llvm_context){
 	switch(primary.type){
 
 		case PRIMARY_LITERAL:
+			//a string literal becomes a private global array, and its value is a pointer to it
+			if(primary.as.literal.primitive_type == PRIMITIVE_STRING){
+
+				return LLVMBuildGlobalStringPtr(llvm_context->builder, primary.as.literal.as.string, "str");
+
+			}
+
 			return LLVMConstInt(llvm_context->int_type, primary.as.literal.as.integer, 0);
 
 		case PRIMARY_VARIABLE: {
@@ -691,7 +727,9 @@ LLVMValueRef function_call_to_llvm(func_call_t func_call, llvm_context_t* llvm_c
 	LLVMValueRef llvm_callee_ref = function_from_name(func_call.callee, llvm_context);
 	LLVMTypeRef llvm_callee_type = LLVMGlobalGetValueType(llvm_callee_ref);
 
-	//arguments are evaluated left to right (C leaves the order unspecified)
+	//arguments are evaluated left to right (C leaves the order unspecified).
+	//Arguments to a "..." part are passed as they are: an int as i32 and a
+	//string literal as a pointer, which is what C passes too.
 	int num_arguments = func_call.arguments.size;
 	LLVMValueRef* llvm_arguments = malloc((num_arguments > 0 ? num_arguments : 1) * sizeof(LLVMValueRef));
 

@@ -21,8 +21,11 @@ typedef enum token_type{
 	TOK_ELSE,
 	TOK_WHILE,
 	TOK_FOR,
+	TOK_CHAR_TYPE,
+	TOK_CONST,
 
 	TOK_INT_LITERAL,
+	TOK_STRING_LITERAL,	// the string is the contents with escapes decoded, without the quotes
 
 	// operators
 	TOK_PLUS,	// +
@@ -50,6 +53,7 @@ typedef enum token_type{
 	TOK_RBRACE,
 	TOK_SEMI,
 	TOK_COMMA,
+	TOK_ELLIPSIS,	// ...
 
 	TOK_ERROR
 
@@ -85,6 +89,7 @@ int advance_char(FILE *cF, pos_t* lc);
 int look_ahead(FILE *cF);
 token_t create_constant_token(FILE* cF, char c, pos_t* lc, pos_t start);
 token_t create_keyword_or_identifier_token(FILE* cF, char c, pos_t* lc, pos_t start);
+token_t create_string_literal_token(FILE* cF, pos_t* lc, pos_t start);
 
 
 

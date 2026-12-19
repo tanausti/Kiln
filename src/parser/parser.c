@@ -110,7 +110,7 @@ function_list_t parse_function_list(parser_t* parser){
 		}
 		else{
 
-			expected(parser, "a function definition");
+			expected(parser, "a function definition or declaration");
 			skip_to_next_function(parser);
 			function_node = init_error_node();
 
@@ -137,6 +137,25 @@ ast_node_t parse_function_node(parser_t* parser){
 
 
 	function_prototype_t function_prototype = parse_function_prototype(parser);
+
+	//"int name(parameters);" declares a function without defining it
+	if(match_token(parser, 1, TOK_SEMI)){
+
+		if(function_prototype.function_name == NULL){
+
+			free_function_prototype(function_prototype);
+			return init_error_node();
+
+		}
+
+		ast_node_t declaration_node = init_node(AST_FUNCTION_DECLARATION);
+		declaration_node.as.function_declaration = function_prototype;
+		declaration_node.line = line;
+		declaration_node.column = column;
+
+		return declaration_node;
+
+	}
 
 	//parse the body even when the header is broken, so parsing carries on after its '}'
 	block_t body = parse_block(parser);
@@ -166,7 +185,7 @@ ast_node_t parse_function_node(parser_t* parser){
 }
 
 
-//"int" IDENTIFIER "(" ( parameter ( "," parameter )* )? ")".
+//"int" IDENTIFIER "(" ( parameter ( "," parameter )* ( "," "..." )? )? ")".
 //function_name is NULL if the header is broken.
 function_prototype_t parse_function_prototype(parser_t* parser){
 
@@ -208,35 +227,50 @@ function_prototype_t parse_function_prototype(parser_t* parser){
 	consume_token(parser, TOK_LPARENTH, "'(' after the function name");
 
 	vector_tree_t parameters = init_vector_tree();
+	bool is_variadic = false;
 
 	if(!check_token(parser, TOK_RPARENTH) && !check_token(parser, TOK_LBRACE)){
 
-		parse_parameters(parser, &parameters);
+		is_variadic = parse_parameters(parser, &parameters);
 
 	}
 
 	consume_token(parser, TOK_RPARENTH, "')' after the parameters");
 
 
-	function_prototype_t function_prototype = (function_prototype_t){function_type, function_name, parameters};
+	function_prototype_t function_prototype = (function_prototype_t){function_type, function_name, parameters, is_variadic};
 
 	return function_prototype;
 
 }
 
 
-//parameter ( "," parameter )*, appending one AST_DECLARATION per parameter.
-//On a broken parameter, reports it and skips to the closing ')'.
-void parse_parameters(parser_t* parser, vector_tree_t* parameters){
+//parameter ( "," parameter )* ( "," "..." )?, appending one AST_DECLARATION
+//per parameter. Returns whether the list ends with "...". On a broken
+//parameter, reports it and skips to the closing ')'.
+bool parse_parameters(parser_t* parser, vector_tree_t* parameters){
 
 	do{
+
+		if(parameters->size > 0 && match_token(parser, 1, TOK_ELLIPSIS)){
+
+			if(!check_token(parser, TOK_RPARENTH)){
+
+				expected(parser, "')' after '...' (it must be the last parameter)");
+				skip_to_closing_paren(parser);
+
+			}
+
+			return true;
+
+		}
 
 		ast_node_t parameter = parse_parameter(parser);
 
 		if(parameter.type == AST_ERROR){
 
 			skip_to_closing_paren(parser);
-			return;
+			return false;
 
 		}
 
@@ -244,20 +278,42 @@ void parse_parameters(parser_t* parser, vector_tree_t* parameters){
 
 	} while(match_token(parser, 1, TOK_COMMA));
 
+	return false;
+
 }
 
 
-//"int" IDENTIFIER, as an AST_DECLARATION positioned at the name
+//"int" IDENTIFIER or "const" "char" "*" IDENTIFIER, as an AST_DECLARATION
+//positioned at the name
 ast_node_t parse_parameter(parser_t* parser){
 
-	if(!check_token(parser, TOK_INT_TYPE)){
+	primitive_type_t type = PRIMITIVE_INT;
+	const char* type_name = "'int'";
+
+	if(match_token(parser, 1, TOK_CONST)){
+
+		if(!consume_token(parser, TOK_CHAR_TYPE, "'char' after 'const' (the only pointer type Kiln has is 'const char *')")
+			|| !consume_token(parser, TOK_STAR, "'*' after 'const char'")){
+
+			return init_error_node();
+
+		}
+
+		type = PRIMITIVE_STRING;
+		type_name = "'const char *'";
+
+	}
+	else if(match_token(parser, 1, TOK_INT_TYPE)){
+
+		//type is already PRIMITIVE_INT
+
+	}
+	else{
 
 		expected(parser, "a parameter ('int' and a name)");
 		return init_error_node();
 
 	}
-
-	advance(parser);
 
 	if(check_token(parser, TOK_ERROR)){
 
@@ -269,7 +325,9 @@ ast_node_t parse_parameter(parser_t* parser){
 
 	if(!check_token(parser, TOK_IDENTIFIER)){
 
-		expected(parser, "a parameter name after 'int'");
+		char what[64];
+		snprintf(what, sizeof(what), "a parameter name after %s", type_name);
+		expected(parser, what);
 		return init_error_node();
 
 	}
@@ -280,7 +338,7 @@ ast_node_t parse_parameter(parser_t* parser){
 	char* name = strdup(current_token(parser)->string);
 	advance(parser);
 
-	parameter_node.as.declaration = (declaration_t){PRIMITIVE_INT, name, NULL};
+	parameter_node.as.declaration = (declaration_t){type, name, NULL};
 
 	return parameter_node;
 
@@ -296,7 +354,7 @@ block_t parse_block(parser_t* parser){
 	int open_column = current_token(parser)->column;
 
 	//only a function body can be missing its '{': other blocks start at one
-	if(!consume_token(parser, TOK_LBRACE, "'{' to start the function body")){
+	if(!consume_token(parser, TOK_LBRACE, "'{' to start the function body (or ';' to only declare it)")){
 
 		skip_to_next_function(parser);
 		return block;
@@ -971,6 +1029,13 @@ ast_node_t parse_primary_node(parser_t* parser){
 		primary = parse_primary_literal(name);
 		free(name);
 	}
+	else if(match_token(parser, 1, TOK_STRING_LITERAL)){
+
+		//the literal takes ownership of the copied contents
+		literal_t literal = {PRIMITIVE_STRING, .as.string = name};
+		primary = (primary_t){PRIMARY_LITERAL, .as.literal = literal};
+
+	}
 	else if(check_token(parser, TOK_ERROR)){
 
 		//the lexer has already reported this token (e.g. a constant that is too long)
@@ -1188,6 +1253,11 @@ static void describe_token(token_t* token, char* buffer, size_t size){
 	if(token->type == TOK_EOF){
 
 		snprintf(buffer, size, "end of file");
+
+	}
+	else if(token->type == TOK_STRING_LITERAL){
+
+		snprintf(buffer, size, "a string literal");
 
 	}
 	else{

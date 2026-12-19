@@ -106,6 +106,27 @@ token_t next_token(FILE *cF, pos_t* lc){
 		case ';':	return make_token(TOK_SEMI, ";", line, column);
 		case ',':	return make_token(TOK_COMMA, ",", line, column);
 
+		case '.':
+			//only "..." is a token; a lone '.' falls through to the invalid character error
+			if(look_ahead(cF) == '.'){
+
+				advance_char(cF, lc);
+
+				if(look_ahead(cF) == '.'){
+
+					advance_char(cF, lc);
+					return make_token(TOK_ELLIPSIS, "...", line, column);
+
+				}
+
+				fprintf(stderr, "Error (%d, %d): invalid token '..' (did you mean '...'?).\n", line, column);
+				return make_token(TOK_ERROR, "..", line, column);
+
+			}
+			break;
+
+		case '"':	return create_string_literal_token(cF, lc, start);
+
 	}
 
 
@@ -373,6 +394,16 @@ token_t create_keyword_or_identifier_token(FILE *cF, char c, pos_t* lc, pos_t st
 		return (token_t){TOK_INT_TYPE, string, line, start_column};
 
 	}
+	else if(strcmp(word, "char") == 0){
+
+		return (token_t){TOK_CHAR_TYPE, string, line, start_column};
+
+	}
+	else if(strcmp(word, "const") == 0){
+
+		return (token_t){TOK_CONST, string, line, start_column};
+
+	}
 	else if(strcmp(word, "return") == 0){
 
 		return (token_t){TOK_RETURN, string, line, start_column};
@@ -382,6 +413,96 @@ token_t create_keyword_or_identifier_token(FILE *cF, char c, pos_t* lc, pos_t st
 		return (token_t){TOK_IDENTIFIER, string, line, start_column};
 	}
 
+
+}
+
+
+
+
+//called after the opening '"'. Reads up to the closing '"' and decodes the
+//escapes \n, \t, \\, \" and \'. A string can't span lines. On an error, the
+//rest of the line is skipped so the parser doesn't read it as code.
+token_t create_string_literal_token(FILE* cF, pos_t* lc, pos_t start){
+
+	int capacity = 16;
+	int length = 0;
+	char* contents = malloc(capacity);
+	const char* error = NULL;
+
+	while(true){
+
+		int c = look_ahead(cF);
+
+		if(c == EOF || c == '\n'){
+
+			error = "unterminated string literal (no closing '\"')";
+			break;
+
+		}
+
+		advance_char(cF, lc);
+
+		if(c == '"'){
+
+			break;
+
+		}
+
+		if(c == '\\'){
+
+			int escaped = look_ahead(cF);
+
+			switch(escaped){
+
+				case 'n':	c = '\n'; break;
+				case 't':	c = '\t'; break;
+				case '\\':	c = '\\'; break;
+				case '"':	c = '"'; break;
+				case '\'':	c = '\''; break;
+				default:	c = EOF; break;
+
+			}
+
+			if(c == EOF){
+
+				error = "unsupported escape sequence in string literal (Kiln supports \\n, \\t, \\\\, \\\" and \\')";
+				break;
+
+			}
+
+			advance_char(cF, lc);
+
+		}
+
+		//keep room for the terminating '\0'
+		if(length + 1 == capacity){
+
+			capacity *= 2;
+			contents = realloc(contents, capacity);
+
+		}
+
+		contents[length++] = c;
+
+	}
+
+	contents[length] = '\0';
+
+	if(error != NULL){
+
+		fprintf(stderr, "Error (%d, %d): %s.\n", start.line, start.column, error);
+
+		while(look_ahead(cF) != '\n' && look_ahead(cF) != EOF){
+
+			advance_char(cF, lc);
+
+		}
+
+		return (token_t){TOK_ERROR, contents, start.line, start.column};
+
+	}
+
+	return (token_t){TOK_STRING_LITERAL, contents, start.line, start.column};
 
 }
 

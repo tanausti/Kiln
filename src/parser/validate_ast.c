@@ -12,8 +12,16 @@ Checks that a parsed program can be turned into IR. The program is invalid if:
 
   - the parser or lexer reported any error (they already printed it)
   - two functions have the same name
-  - a function is called but never defined (it may be defined later in the file)
-  - a call passes a different number of arguments than the function has parameters
+  - a function is called but never defined or declared (it may be defined
+    later in the file)
+  - two declarations (or a declaration and the definition) of a function
+    disagree on its parameters
+  - a function definition has a "const char *" parameter or "...", which Kiln
+    can only declare (for printf)
+  - a call passes a different number of arguments than the function has
+    parameters (or fewer than its fixed parameters, when it ends with "...")
+  - a string literal is used anywhere except as a call argument, or is passed
+    where an int is expected (or an int where a string is expected)
   - a variable is used before it is declared, or outside the block that declares it
   - a variable name is declared twice in the same scope
   - a variable is used in its own initializer, as in "int x = x;"
@@ -46,7 +54,7 @@ typedef struct name_list {
 
 typedef struct validate_context {
 
-	// every function defined in the program
+	// every function defined in the program (declarations aren't listed)
 	name_list_t functions;
 
 	// every variable declared so far in the current function (names may repeat)
@@ -63,7 +71,8 @@ typedef struct validate_context {
 
 	bool valid;
 
-	// the program's function nodes, to look up a callee's parameters
+	// the program's function and function declaration nodes, to look up a
+	// callee's parameters
 	vector_tree_t* function_nodes;
 
 } validate_context_t;
@@ -89,6 +98,10 @@ static void validate_expression(ast_node_t* expression, validate_context_t* cont
 static void validate_binary_expression(ast_node_t* expression, validate_context_t* context);
 static void validate_func_call(ast_node_t* expression, validate_context_t* context);
 static void validate_error(validate_context_t* context, ast_node_t* node, const char* format, const char* name);
+static void validate_prototype(ast_node_t* function_node, function_prototype_t prototype, bool is_definition, validate_context_t* context);
+static function_prototype_t* find_prototype(validate_context_t* context, const char* name);
+static bool prototypes_match(function_prototype_t a, function_prototype_t b);
+static bool is_string_literal(ast_node_t* expression);
 
 static void name_list_add(name_list_t* list, char* name);
 static bool name_list_contains(name_list_t* list, const char* name);
@@ -120,10 +133,18 @@ bool validate_ast(ast_node_t ast){
 
 	validate_context_t context = {{NULL, 0, 0}, {NULL, 0, 0}, {NULL, 0, 0}, 0, NULL, true, &functions};
 
-	// first pass: collect function names, so a function can call one defined after it
+	// first pass: collect function names, so a function can call one defined
+	// after it, and check every prototype against the first one with its name
 	for(int i = 0; i < functions.size; i++){
 
 		ast_node_t* function_node = functions.children[i];
+
+		if(function_node->type == AST_FUNCTION_DECLARATION){
+
+			validate_prototype(function_node, function_node->as.function_declaration, false, &context);
+			continue;
+
+		}
 
 		if(function_node->type != AST_FUNCTION){
 
@@ -142,6 +163,7 @@ bool validate_ast(ast_node_t ast){
 		else{
 
 			name_list_add(&context.functions, name);
+			validate_prototype(function_node, function_node->as.function.function_prototype, true, &context);
 
 		}
 
@@ -359,7 +381,12 @@ static void validate_expression(ast_node_t* expression, validate_context_t* cont
 			{
 				primary_t primary = expression->as.primary;
 
-				if(primary.type == PRIMARY_VARIABLE){
+				if(is_string_literal(expression)){
+
+					validate_error(context, expression, "string literals are only supported as function call arguments.", NULL);
+
+				}
+				else if(primary.type == PRIMARY_VARIABLE){
 
 					char* name = primary.as.variable.name;
 
@@ -441,50 +468,173 @@ static void validate_binary_expression(ast_node_t* expression, validate_context_
 }
 
 
-//the callee exists and takes as many parameters as the call passes arguments
+//the callee is defined or declared, the call passes as many arguments as it
+//has parameters, and each string literal argument goes to a "const char *"
+//parameter or to the "..." part
 static void validate_func_call(ast_node_t* expression, validate_context_t* context){
 
 	func_call_t func_call = expression->as.primary.as.func_call;
+	function_prototype_t* prototype = find_prototype(context, func_call.callee);
 
 	for(int i = 0; i < func_call.arguments.size; i++){
 
-		validate_expression(func_call.arguments.children[i], context);
+		ast_node_t* argument = func_call.arguments.children[i];
+
+		// a string literal is only valid here, so it isn't checked as an expression
+		if(!is_string_literal(argument)){
+
+			validate_expression(argument, context);
+
+		}
+
+		if(prototype == NULL || i >= prototype->parameters.size){
+
+			// any argument can go to the "..." part
+			continue;
+
+		}
+
+		bool wants_string = (prototype->parameters.children[i]->as.declaration.primitive_type == PRIMITIVE_STRING);
+
+		if(wants_string != is_string_literal(argument)){
+
+			context->valid = false;
+			fprintf(stderr, "Error (%d, %d): argument %d of '%s' must be %s.\n",
+				argument->line, argument->column, i + 1, func_call.callee,
+				wants_string ? "a string literal" : "an int, not a string literal");
+
+		}
 
 	}
 
-	if(!name_list_contains(&context->functions, func_call.callee)){
+	if(prototype == NULL){
 
 		validate_error(context, expression, "call to undefined function '%s'.", func_call.callee);
 		return;
 
 	}
 
-	// the first definition is the one calls go to, as in the IR stage
+	int expected = prototype->parameters.size;
+	bool count_ok = prototype->is_variadic ? (func_call.arguments.size >= expected) : (func_call.arguments.size == expected);
+
+	if(!count_ok){
+
+		context->valid = false;
+		fprintf(stderr, "Error (%d, %d): function '%s' takes %s%d argument%s, but %d %s given.\n",
+			expression->line, expression->column, func_call.callee,
+			prototype->is_variadic ? "at least " : "",
+			expected, (expected == 1) ? "" : "s",
+			func_call.arguments.size, (func_call.arguments.size == 1) ? "was" : "were");
+
+	}
+
+}
+
+
+//checks one function's prototype: a definition can only have int parameters
+//and no "...", and every prototype must match the first one with its name
+static void validate_prototype(ast_node_t* function_node, function_prototype_t prototype, bool is_definition, validate_context_t* context){
+
+	if(is_definition){
+
+		for(int i = 0; i < prototype.parameters.size; i++){
+
+			ast_node_t* parameter = prototype.parameters.children[i];
+
+			if(parameter->as.declaration.primitive_type == PRIMITIVE_STRING){
+
+				validate_error(context, parameter, "parameter '%s' is a 'const char *', which Kiln only supports in a function declaration (such as printf's).", parameter->as.declaration.name);
+
+			}
+
+		}
+
+		if(prototype.is_variadic){
+
+			validate_error(context, function_node, "function '%s' is defined with '...', which Kiln only supports in a function declaration (such as printf's).", prototype.function_name);
+
+		}
+
+	}
+
+	function_prototype_t* first = find_prototype(context, prototype.function_name);
+
+	if(first != NULL && !prototypes_match(*first, prototype)){
+
+		validate_error(context, function_node, "function '%s' has different parameters here than where it was first declared.", prototype.function_name);
+
+	}
+
+}
+
+
+//the first definition or declaration of a function, or NULL if there is none
+static function_prototype_t* find_prototype(validate_context_t* context, const char* name){
+
 	for(int i = 0; i < context->function_nodes->size; i++){
 
 		ast_node_t* function_node = context->function_nodes->children[i];
+		function_prototype_t* prototype;
 
-		if(function_node->type != AST_FUNCTION || strcmp(function_node->as.function.function_prototype.function_name, func_call.callee) != 0){
+		if(function_node->type == AST_FUNCTION){
+
+			prototype = &function_node->as.function.function_prototype;
+
+		}
+		else if(function_node->type == AST_FUNCTION_DECLARATION){
+
+			prototype = &function_node->as.function_declaration;
+
+		}
+		else{
 
 			continue;
 
 		}
 
-		int expected = function_node->as.function.function_prototype.parameters.size;
+		if(strcmp(prototype->function_name, name) == 0){
 
-		if(func_call.arguments.size != expected){
-
-			context->valid = false;
-			fprintf(stderr, "Error (%d, %d): function '%s' takes %d argument%s, but %d %s given.\n",
-				expression->line, expression->column, func_call.callee,
-				expected, (expected == 1) ? "" : "s",
-				func_call.arguments.size, (func_call.arguments.size == 1) ? "was" : "were");
+			return prototype;
 
 		}
 
-		return;
+	}
+
+	return NULL;
+
+}
+
+
+//same parameter types in the same order, and both or neither end with "..."
+//(parameter names may differ, as in C)
+static bool prototypes_match(function_prototype_t a, function_prototype_t b){
+
+	if(a.parameters.size != b.parameters.size || a.is_variadic != b.is_variadic){
+
+		return false;
 
 	}
+
+	for(int i = 0; i < a.parameters.size; i++){
+
+		if(a.parameters.children[i]->as.declaration.primitive_type != b.parameters.children[i]->as.declaration.primitive_type){
+
+			return false;
+
+		}
+
+	}
+
+	return true;
+
+}
+
+
+static bool is_string_literal(ast_node_t* expression){
+
+	return expression->type == AST_PRIMARY
+		&& expression->as.primary.type == PRIMARY_LITERAL
+		&& expression->as.primary.as.literal.primitive_type == PRIMITIVE_STRING;
 
 }
 

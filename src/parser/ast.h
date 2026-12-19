@@ -1,6 +1,8 @@
 #ifndef AST_H
 #define AST_H
 
+#include <stdbool.h>
+
 
 /*
 
@@ -9,17 +11,26 @@ Target grammar. Rules marked (not yet) are parsed far enough to report
 rejected cleanly. Each parse function in parser.c is named after its rule.
 
 program
-    -> function*
+    -> ( function | function_declaration )*
 
 function
     -> function_prototype block
 
+function_declaration
+    -> function_prototype ";"
+
 function_prototype
     -> "int" IDENTIFIER "(" ")"
-     | "int" IDENTIFIER "(" parameter ( "," parameter )* ")"
+     | "int" IDENTIFIER "(" parameter ( "," parameter )* ( "," "..." )? ")"
 
 parameter
     -> "int" IDENTIFIER
+     | "const" "char" "*" IDENTIFIER
+
+A "const char*" parameter and "..." are allowed only in a function declaration
+(validate_ast rejects them in a definition). Together they let a program
+declare printf, "int printf(const char *format, ...);", which links against the
+C library. Strings are a stopgap until Kiln has a type system.
 
 block
     -> "{" statement* "}"
@@ -80,6 +91,7 @@ unary
 
 primary
     -> INTEGER
+     | STRING                          (only as a function call argument)
      | IDENTIFIER
      | IDENTIFIER "(" ")"
      | IDENTIFIER "(" expression ( "," expression )* ")"
@@ -104,7 +116,11 @@ typedef struct vector_tree {
 
 typedef enum primitive_type {
 
-    PRIMITIVE_INT
+    PRIMITIVE_INT,
+
+    // "const char*". For now it is only the type of a string literal or of a
+    // declared function's parameter (printf's format), never of a variable.
+    PRIMITIVE_STRING
 
 } primitive_type_t;
 
@@ -116,6 +132,9 @@ typedef struct literal {
     union {
 
         int integer;
+
+        // PRIMITIVE_STRING: the contents with escapes decoded, heap-allocated
+        char* string;
 
     } as;
 
@@ -177,6 +196,9 @@ typedef struct function_prototype {
 
     // one AST_DECLARATION node (with no initializer) per parameter, in order
     vector_tree_t parameters;
+
+    // the parameter list ends with "...", so a call can pass extra arguments
+    bool is_variadic;
 
 } function_prototype_t;
 
@@ -330,6 +352,7 @@ typedef enum ast_node_type {
     AST_PROGRAM,
     AST_FUNCTION_LIST,
     AST_FUNCTION,
+    AST_FUNCTION_DECLARATION,
 
     // statements
     AST_RETURN,
@@ -356,6 +379,10 @@ typedef struct ast_node {
         program_t program;
 
         function_t function;
+
+        // AST_FUNCTION_DECLARATION, "int name(parameters);": a function
+        // defined elsewhere in the file, or in a library (printf)
+        function_prototype_t function_declaration;
 
         return_statement_t return_statement;
 

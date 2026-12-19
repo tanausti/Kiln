@@ -6,6 +6,8 @@
 static void indent(FILE* out, int indent_level);
 static void print_line(FILE* out, int indent_level, const char* text);
 static void print_block(FILE* out, block_t block, int indent_level);
+static void print_prototype(FILE* out, const char* kind, function_prototype_t prototype);
+static void print_string(FILE* out, const char* string);
 static void print_optional(FILE* out, const char* label, ast_node_t* node, int indent_level);
 static const char* binary_op_name(binary_op_t op);
 static const char* unary_op_name(unary_op_t op);
@@ -51,20 +53,14 @@ void print_ast_child(FILE* out, ast_node_t* ast, int indent_level){
 
 		case AST_FUNCTION:
 			{
-				function_prototype_t prototype = ast->as.function.function_prototype;
-
-				fprintf(out, "function int %s(", prototype.function_name);
-
-				for(int i = 0; i < prototype.parameters.size; i++){
-
-					fprintf(out, "%sint %s", (i > 0) ? ", " : "", prototype.parameters.children[i]->as.declaration.name);
-
-				}
-
-				fprintf(out, ")\n");
+				print_prototype(out, "function", ast->as.function.function_prototype);
 				print_block(out, ast->as.function.body, child);
 				break;
 			}
+
+		case AST_FUNCTION_DECLARATION:
+			print_prototype(out, "function_declaration", ast->as.function_declaration);
+			break;
 
 		case AST_RETURN:
 			fprintf(out, "return\n");
@@ -137,7 +133,18 @@ void print_ast_child(FILE* out, ast_node_t* ast, int indent_level){
 				switch(primary.type){
 
 					case PRIMARY_LITERAL:
-						fprintf(out, "literal %d\n", primary.as.literal.as.integer);
+						if(primary.as.literal.primitive_type == PRIMITIVE_STRING){
+
+							fprintf(out, "literal ");
+							print_string(out, primary.as.literal.as.string);
+							fprintf(out, "\n");
+
+						}
+						else{
+
+							fprintf(out, "literal %d\n", primary.as.literal.as.integer);
+
+						}
 						break;
 					case PRIMARY_VARIABLE:
 						fprintf(out, "variable %s\n", primary.as.variable.name);
@@ -191,6 +198,55 @@ static void print_block(FILE* out, block_t block, int indent_level){
 		print_ast_child(out, block.statements.children[i], indent_level + 1);
 
 	}
+
+}
+
+
+//prints "kind int name(int a, const char * b, ...)" and a newline
+static void print_prototype(FILE* out, const char* kind, function_prototype_t prototype){
+
+	fprintf(out, "%s int %s(", kind, prototype.function_name);
+
+	for(int i = 0; i < prototype.parameters.size; i++){
+
+		declaration_t parameter = prototype.parameters.children[i]->as.declaration;
+		const char* type = (parameter.primitive_type == PRIMITIVE_STRING) ? "const char *" : "int ";
+
+		fprintf(out, "%s%s%s", (i > 0) ? ", " : "", type, parameter.name);
+
+	}
+
+	if(prototype.is_variadic){
+
+		fprintf(out, ", ...");
+
+	}
+
+	fprintf(out, ")\n");
+
+}
+
+
+//prints a string in double quotes, escaped the way Kiln's lexer reads it
+static void print_string(FILE* out, const char* string){
+
+	fputc('"', out);
+
+	for(const char* c = string; *c != '\0'; c++){
+
+		switch(*c){
+
+			case '\n':	fputs("\\n", out); break;
+			case '\t':	fputs("\\t", out); break;
+			case '\\':	fputs("\\\\", out); break;
+			case '"':	fputs("\\\"", out); break;
+			default:	fputc(*c, out); break;
+
+		}
+
+	}
+
+	fputc('"', out);
 
 }
 

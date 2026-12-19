@@ -1,21 +1,18 @@
-// never() recurses until the stack overflows, so calling it crashes the
-// program. Each call below must be skipped by short-circuiting.
-int never(){
-	return never();
-}
+int printf(const char *format, ...);
 
-int zero(){
-	return 0;
+// each call prints, so the output shows exactly which operands ran
+int say(int value){
+	printf("say(%d)\n", value);
+	return value;
 }
 
 int main(){
-	int a = 0 && never();
-	int b = 1 || never();
-	int c = zero() && never() && never();
-	int d = zero() || 1 || never();
-	int r = 0;
-	if(zero() && never()){
-		r = 100;
+	printf("a: %d\n", say(0) && say(1));
+	printf("b: %d\n", say(1) || say(2));
+	printf("c: %d\n", say(1) && say(0) && say(3));
+	printf("d: %d\n", say(0) || say(0) || say(5));
+	if(say(0) && say(9)){
+		printf("not reached\n");
 	}
-	return a + b + c + d + d + r;
+	return 0;
 }

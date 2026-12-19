@@ -1,14 +1,25 @@
+int printf(const char *format, ...);
+
 int seven(){
 	return 7;
 }
 
+// C division truncates toward zero, and the remainder takes the sign of the
+// dividend, so every sign combination is printed
+int show(int a, int b){
+	printf("%d / %d = %d, %d %% %d = %d\n", a, b, a / b, a, b, a % b);
+	return 0;
+}
+
 int main(){
 	int x = seven();
-	int neg = 0 - 17;
-	int negfive = 0 - 5;
-	int q = neg / 5;
-	int r = neg % 5;
-	int s = 17 % negfive;
-	int t = neg / negfive;
-	return x / 2 * 10 + x % 4 + q + r + s + t + 30;
+	show(x, 2);
+	show(x, 4);
+	show(17, 5);
+	show(0 - 17, 5);
+	show(17, 0 - 5);
+	show(0 - 17, 0 - 5);
+	show(0, 3);
+	show(4, 7);
+	return x / 2 * 10 + x % 4;
 }
