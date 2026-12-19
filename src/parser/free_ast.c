@@ -34,6 +34,10 @@ void free_ast_child(ast_node_t* ast){
 			free_function(ast->as.function);
 			break;
 
+		case AST_FUNCTION_DECLARATION:
+			free_function_prototype(ast->as.function_declaration);
+			break;
+
 		case AST_RETURN:
 			free_ast_child(ast->as.return_statement.expression);
 			break;
@@ -192,6 +196,11 @@ void free_primary(primary_t primary){
 			free_variable(primary.as.variable);
 			break;
 		case PRIMARY_LITERAL:
+			if(primary.as.literal.primitive_type == PRIMITIVE_STRING){
+
+				free(primary.as.literal.as.string);
+
+			}
 			break;
 
 	}

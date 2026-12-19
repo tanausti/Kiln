@@ -37,7 +37,7 @@ ast_node_t parse_program_node(parser_t* parser);
 function_list_t parse_function_list(parser_t* parser);
 ast_node_t parse_function_node(parser_t* parser);
 function_prototype_t parse_function_prototype(parser_t* parser);
-void parse_parameters(parser_t* parser, vector_tree_t* parameters);
+bool parse_parameters(parser_t* parser, vector_tree_t* parameters);
 ast_node_t parse_parameter(parser_t* parser);
 block_t parse_block(parser_t* parser);
 
