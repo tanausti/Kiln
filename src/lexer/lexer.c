@@ -236,16 +236,11 @@ int advance_char(FILE *cF, pos_t* lc){
 	if(c == '\n'){
 
 		// a newline at the very end of the file doesn't start a new line,
-		// so EOF is reported on the last line of the file
+		// so EOF is reported at the end of the last line, where the newline is
 		if(look_ahead(cF) != EOF){
 
 			lc->line++;
 			lc->column = 1;
-
-		}
-		else{
-
-			lc->column++;
 
 		}
 
