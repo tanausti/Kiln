@@ -17,7 +17,7 @@
       "command": "make test",
       "options": { "cwd": "${workspaceFolder}" },
       "group": "test",
-      "problemMatcher": { "base": "$gcc", "fileLocation": ["relative", "${workspaceFolder}/test"] }
+      "problemMatcher": { "base": "$gcc", "fileLocation": ["relative", "${workspaceFolder}"] }
     },
     {
       "label": "Kiln: asan",
@@ -25,7 +25,7 @@
       "command": "make asan",
       "options": { "cwd": "${workspaceFolder}" },
       "group": "test",
-      "problemMatcher": { "base": "$gcc", "fileLocation": ["relative", "${workspaceFolder}/test"] }
+      "problemMatcher": { "base": "$gcc", "fileLocation": ["relative", "${workspaceFolder}"] }
     },
     {
       "label": "Kiln: compile_commands.json",

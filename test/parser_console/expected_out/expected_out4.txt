@@ -1,3 +1,0 @@
-Syntax error (4, 12): expected ';' at end of statement.
-Syntax error (11, 12): expected ';' at end of statement.
-Syntax error (17, 2): expected '}' before end of file.

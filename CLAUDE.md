@@ -8,7 +8,7 @@ Develop in Linux or WSL (Ubuntu 24.04 with LLVM 18 is the reference setup).
 Run everything from the repo root.
 
 - `make`: build the compiler to `bin/compiler` (the README says `bin/kiln`, but the real target is `bin/compiler`).
-- `make test`: build the compiler and all test suites, run them, exit nonzero if any test fails. **Run this after every change.**
+- `make test`: build the compiler and run the clang comparison tests, exit nonzero if any test fails. **Run this after every change.**
 - `make asan`: clean rebuild with clang plus AddressSanitizer and UBSan, run the tests, then clean. Run it before finishing any change that touches memory (AST building, freeing, token strings).
 - `make compdb`: regenerate `compile_commands.json` for clangd.
 - `make clean`: remove build outputs.
@@ -21,23 +21,15 @@ Run everything from the repo root.
 The pipeline is lexer, parser (builds the AST), validate_ast, then IR generation.
 
 - `src/lexer/`: `next_token()` turns a `FILE*` into tokens. Token strings are heap-allocated and the caller frees them.
-- `src/parser/`: recursive-descent parser (`build_ast`), AST types in `ast.h`, `validate_ast` (rejects invalid programs), `free_ast`, `token_stack`, and AST printers used by the tests.
+- `src/parser/`: recursive-descent parser (`build_ast`), AST types in `ast.h`, `validate_ast` (rejects invalid programs), `free_ast`, `token_stack`, and AST printers.
 - `src/ir/`: walks a valid AST and emits LLVM IR (`generate_llvm_to_file`).
 - `src/compiler/compiler.c`: the CLI entry point that wires the stages together.
 
 ## Tests
 
-Each suite lives in `test/<suite>/` with `input/inputN.c`, `expected_out/expected_outN.{txt,ll}`, and `actual_out/` (generated, gitignored). The suites are:
+`make test` builds the compiler and runs `test/compare.sh`, which compiles each `test/programs/*.c` with Kiln and with clang, runs both, and fails if stdout or the exit code differs. Pass file paths to `test/compare.sh` to run only those programs.
 
-- `lexer_tokens`: the token stream.
-- `lexer_console`: lexer error messages on stderr.
-- `parser_ast`: the printed AST.
-- `parser_console`: parser error messages on stderr.
-- `ir`: the generated LLVM IR (valid inputs only).
-
-To add a test case, add the next-numbered `inputN.c` and `expected_outN.*`. `make test` counts the inputs itself. When a test fails, diff `test/<suite>/actual_out/actual_outN.*` against the expected file. Only update an expected file when the new output is actually correct, and say so in the commit.
-
-The harness is `test/test_harness.c`. It compares outputs line by line, and each suite binary returns nonzero on any failure.
+To add a test, add a `.c` file to `test/programs/`. Use only features Kiln supports, avoid undefined behavior (clang is the reference), and report results through `main`'s exit code (0 to 255) until Kiln supports output.
 
 ## Conventions
 

@@ -237,7 +237,7 @@ clang add.ll -o add
 
 ## Error Reporting
 
-Kiln reports lex and pars errors with source locations.
+Kiln reports lex and parse errors with source locations.
 
 Example:
 
@@ -251,42 +251,26 @@ Syntax error (2, 12): expected ';' at end of statement.
 
 ## Testing
 
-Kiln uses a custom regression test harness to verify functionality.
+Kiln is tested by comparing it against clang. Each program in `test/programs/` is compiled twice, once with Kiln and once with clang. Both executables are run, and the test passes when their stdout and exit code match.
 
-Tests are organized by compiler component. Each test suite uses:
-
-* Shared testing harness
-* Individual component test suites
-* Input programs (`input#.c`)
-* Expected output files (`expected_out#.<ext>`)
-* Generated output files (`actual_out#.<ext>`)
-
-The test harness compares each generated `actual_out#.<ext>` file against its corresponding `expected_out#.<ext>` file.
-
-To add a new test, create a numbered input file (`input#.c`) and a matching expected output file (`expected_out#.<ext>`). Run the test suite with the highest test number, and the harness will automatically execute all tests from `1` through that number and compare the generated outputs against the expected outputs.
-
-Compile all test suites:
+Run every test from the repo root:
 
 ```bash
-cd test
+make test
+```
+
+This builds the compiler and runs `test/compare.sh`. Each program prints `PASS` or `FAIL` (with the reason, such as a different exit code or Kiln rejecting the program), followed by a summary like `16/16 passed.` The script exits nonzero if any program fails.
+
+Run only some programs:
+
+```bash
 make
-
+test/compare.sh test/programs/nested_if.c test/programs/variables.c
 ```
 
-Compile an individual test suite:
+Set `CLANG=clang-18` or `KILN=path/to/compiler` to use a different clang or Kiln binary.
 
-```bash
-cd test
-make ir
-
-```
-Run test executables from the project root so relative paths resolve correctly.
-
-Run a test suite:
-```bash
-./build/ir_test/ir_test 8
-```
-
+To add a test, drop a new `.c` file into `test/programs/`. Keep programs to features Kiln supports and avoid undefined behavior (such as reading an uninitialized variable), since clang's result is the reference. Kiln has no `printf` yet, so for now a program reports its result through the exit code from `main`, which the OS keeps modulo 256.
 
 ---
 

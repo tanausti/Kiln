@@ -1,5 +1,0 @@
-Syntax error (5, 9): expected ';' at end of statement.
-Syntax error (8, 1): expected ';' at end of statement.
-Syntax error (19, 9): expected primary to close expression.
-Syntax error (19, 9): expected ';' at end of statement.
-Syntax error (21, 1): expected ';' at end of statement.

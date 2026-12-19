@@ -37,11 +37,7 @@ $(TARGET): $(OBJECTS)
 	$(CC) $(EXTRA_CFLAGS) $(OBJECTS) $(LLVM_FLAGS) -o $(TARGET)
 
 
-# Each suite in test/<suite>/ has input/inputN.c and expected_out/expected_outN.*.
-# The test binaries must be run from the repo root.
-TEST_SUITES = ir lexer_console lexer_tokens parser_ast parser_console
-
-.PHONY: all debug clang clang-debug clean test test-build asan compdb
+.PHONY: all debug clang clang-debug clean test asan compdb
 
 debug: CFLAGS += $(DEBUG_FLAGS)
 debug: clean $(TARGET)
@@ -52,19 +48,10 @@ clang:
 clang-debug:
 	$(MAKE) CC=clang debug
 
-test-build:
-	$(MAKE) -C test CC=$(CC) LLVM_CONFIG=$(LLVM_CONFIG) EXTRA_CFLAGS="$(EXTRA_CFLAGS)"
-
-# Builds the compiler and every test suite, runs them all, and exits nonzero if any test fails.
-test: $(TARGET) test-build
-	@failed=""; \
-	for suite in $(TEST_SUITES); do \
-		count=$$(ls test/$$suite/input/input*.c | wc -l); \
-		echo "=== $$suite ($$count tests)"; \
-		./build/$${suite}_test/$${suite}_test $$count || failed="$$failed $$suite"; \
-	done; \
-	if [ -n "$$failed" ]; then echo "FAILED suites:$$failed"; exit 1; fi; \
-	echo "All test suites passed."
+# Compiles every program in test/programs/ with Kiln and with clang, runs both,
+# and exits nonzero if any stdout or exit code differs.
+test: $(TARGET)
+	test/compare.sh
 
 # Rebuilds everything with AddressSanitizer + UBSan and runs the tests.
 asan:
@@ -75,7 +62,7 @@ asan:
 # Writes compile_commands.json for clangd (no bear needed: uses clang -MJ).
 compdb:
 	rm -rf build/compdb && mkdir -p build/compdb
-	@i=0; for f in $$(find src test -name '*.c' -not -path '*/input/*' -not -path '*/expected_out/*' -not -path '*/actual_out/*'); do \
+	@i=0; for f in $$(find src -name '*.c'); do \
 		i=$$((i+1)); \
 		clang $(CFLAGS) $(LLVM_CFLAGS) -MJ build/compdb/$$i.json -fsyntax-only $$f || exit 1; \
 	done
@@ -85,4 +72,3 @@ compdb:
 
 clean:
 	rm -f $(OBJECTS) $(TARGET)
-	$(MAKE) -C test clean
