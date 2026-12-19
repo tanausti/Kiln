@@ -571,34 +571,34 @@ LLVMValueRef binary_expression_to_llvm(binary_expression_t binary_expression, ll
 			return LLVMBuildAdd(builder, llvm_left_value, llvm_right_value, "sum");
 
 		case BINOP_SUB:
-			break;
+			return LLVMBuildSub(builder, llvm_left_value, llvm_right_value, "difference");
 
 		case BINOP_MUL:
-			break;
+			return LLVMBuildMul(builder, llvm_left_value, llvm_right_value, "product");
 
 		case BINOP_DIV:
-			break;
+			return LLVMBuildSDiv(builder, llvm_left_value, llvm_right_value, "quotient");
 
 		case BINOP_MOD:
-			break;
+			return LLVMBuildSRem(builder, llvm_left_value, llvm_right_value, "remainder");
 
 		case BINOP_EQ:
-			break;
+			return comparison_to_llvm(LLVMIntEQ, llvm_left_value, llvm_right_value, llvm_context);
 
 		case BINOP_NE:
-			break;
+			return comparison_to_llvm(LLVMIntNE, llvm_left_value, llvm_right_value, llvm_context);
 
 		case BINOP_LT:
-			break;
+			return comparison_to_llvm(LLVMIntSLT, llvm_left_value, llvm_right_value, llvm_context);
 
 		case BINOP_LE:
-			break;
+			return comparison_to_llvm(LLVMIntSLE, llvm_left_value, llvm_right_value, llvm_context);
 
 		case BINOP_GT:
-			break;
+			return comparison_to_llvm(LLVMIntSGT, llvm_left_value, llvm_right_value, llvm_context);
 
 		case BINOP_GE:
-			break;
+			return comparison_to_llvm(LLVMIntSGE, llvm_left_value, llvm_right_value, llvm_context);
 
 		case BINOP_ASSIGN:
 		case BINOP_LOGICAL_AND:
@@ -609,6 +609,16 @@ LLVMValueRef binary_expression_to_llvm(binary_expression_t binary_expression, ll
 
 	fprintf(stderr, "Internal error: binary operator %d is not supported yet\n", binary_expression.op);
 	exit(EXIT_FAILURE);
+
+}
+
+
+//C comparisons give an int: 1 when true, 0 when false
+LLVMValueRef comparison_to_llvm(LLVMIntPredicate predicate, LLVMValueRef llvm_left_value, LLVMValueRef llvm_right_value, llvm_context_t* llvm_context){
+
+	LLVMValueRef llvm_result_i1 = LLVMBuildICmp(llvm_context->builder, predicate, llvm_left_value, llvm_right_value, "comparison");
+
+	return LLVMBuildZExt(llvm_context->builder, llvm_result_i1, llvm_context->int_type, "comparison_int");
 
 }
 
@@ -636,26 +646,64 @@ LLVMValueRef assignment_to_llvm(binary_expression_t binary_expression, llvm_cont
 }
 
 
-//&& and ||, which skip the right side when the left side decides the result
+//&& and ||, which skip the right side when the left side decides the result.
+//The result is the int 0 or 1, joined from both paths with a phi.
 LLVMValueRef logical_expression_to_llvm(binary_expression_t binary_expression, llvm_context_t* llvm_context){
 
-	(void)llvm_context;
+	bool is_and;
 
 	switch(binary_expression.op){
 
 		case BINOP_LOGICAL_AND:
+			is_and = true;
 			break;
 
 		case BINOP_LOGICAL_OR:
+			is_and = false;
 			break;
 
 		default:
-			break;
+			fprintf(stderr, "Internal error: logical operator %d is not supported yet\n", binary_expression.op);
+			exit(EXIT_FAILURE);
 
 	}
 
-	fprintf(stderr, "Internal error: logical operator %d is not supported yet\n", binary_expression.op);
-	exit(EXIT_FAILURE);
+	LLVMBuilderRef builder = llvm_context->builder;
+	LLVMValueRef llvm_function = llvm_context->current_function;
+
+	LLVMValueRef llvm_left_i1 = condition_node_to_llvm(binary_expression.left, llvm_context);
+	//the left side may have ended in another block (a nested && or ||)
+	LLVMBasicBlockRef llvm_left_block = LLVMGetInsertBlock(builder);
+
+	LLVMBasicBlockRef llvm_right_block = LLVMAppendBasicBlockInContext(llvm_context->context, llvm_function, is_and ? "and_rhs" : "or_rhs");
+	LLVMBasicBlockRef llvm_end_block = LLVMAppendBasicBlockInContext(llvm_context->context, llvm_function, is_and ? "and_end" : "or_end");
+
+	//&& only needs the right side when the left is true, || only when it is false
+	if(is_and){
+
+		LLVMBuildCondBr(builder, llvm_left_i1, llvm_right_block, llvm_end_block);
+
+	}
+	else{
+
+		LLVMBuildCondBr(builder, llvm_left_i1, llvm_end_block, llvm_right_block);
+
+	}
+
+	LLVMPositionBuilderAtEnd(builder, llvm_right_block);
+	LLVMValueRef llvm_right_i1 = condition_node_to_llvm(binary_expression.right, llvm_context);
+	LLVMBasicBlockRef llvm_right_end_block = LLVMGetInsertBlock(builder);
+	LLVMBuildBr(builder, llvm_end_block);
+
+	//skipping the right side means the result is 0 for && and 1 for ||
+	LLVMPositionBuilderAtEnd(builder, llvm_end_block);
+	LLVMTypeRef llvm_i1_type = LLVMInt1TypeInContext(llvm_context->context);
+	LLVMValueRef llvm_phi = LLVMBuildPhi(builder, llvm_i1_type, is_and ? "and" : "or");
+	LLVMValueRef llvm_incoming_values[] = {LLVMConstInt(llvm_i1_type, is_and ? 0 : 1, 0), llvm_right_i1};
+	LLVMBasicBlockRef llvm_incoming_blocks[] = {llvm_left_block, llvm_right_end_block};
+	LLVMAddIncoming(llvm_phi, llvm_incoming_values, llvm_incoming_blocks, 2);
+
+	return LLVMBuildZExt(builder, llvm_phi, llvm_context->int_type, is_and ? "and_int" : "or_int");
 
 }
 

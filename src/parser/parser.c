@@ -609,7 +609,7 @@ ast_node_t parse_assignment(parser_t* parser){
 
 static const operator_entry_t logical_or_operators[] = {
 
-	{TOK_OR_OR, BINOP_LOGICAL_OR, false},
+	{TOK_OR_OR, BINOP_LOGICAL_OR, true},
 
 };
 
@@ -633,7 +633,7 @@ ast_node_t parse_logical_or(parser_t* parser){
 
 static const operator_entry_t logical_and_operators[] = {
 
-	{TOK_AND_AND, BINOP_LOGICAL_AND, false},
+	{TOK_AND_AND, BINOP_LOGICAL_AND, true},
 
 };
 
@@ -657,8 +657,8 @@ ast_node_t parse_logical_and(parser_t* parser){
 
 static const operator_entry_t equality_operators[] = {
 
-	{TOK_EQ, BINOP_EQ, false},
-	{TOK_NE, BINOP_NE, false},
+	{TOK_EQ, BINOP_EQ, true},
+	{TOK_NE, BINOP_NE, true},
 
 };
 
@@ -682,10 +682,10 @@ ast_node_t parse_equality(parser_t* parser){
 
 static const operator_entry_t comparison_operators[] = {
 
-	{TOK_LT, BINOP_LT, false},
-	{TOK_LE, BINOP_LE, false},
-	{TOK_GT, BINOP_GT, false},
-	{TOK_GE, BINOP_GE, false},
+	{TOK_LT, BINOP_LT, true},
+	{TOK_LE, BINOP_LE, true},
+	{TOK_GT, BINOP_GT, true},
+	{TOK_GE, BINOP_GE, true},
 
 };
 
@@ -710,7 +710,7 @@ ast_node_t parse_comparison(parser_t* parser){
 static const operator_entry_t term_operators[] = {
 
 	{TOK_PLUS, BINOP_ADD, true},
-	{TOK_MINUS, BINOP_SUB, false},
+	{TOK_MINUS, BINOP_SUB, true},
 
 };
 
@@ -735,9 +735,9 @@ ast_node_t parse_term(parser_t* parser){
 
 static const operator_entry_t factor_operators[] = {
 
-	{TOK_STAR, BINOP_MUL, false},
-	{TOK_SLASH, BINOP_DIV, false},
-	{TOK_PERCENT, BINOP_MOD, false},
+	{TOK_STAR, BINOP_MUL, true},
+	{TOK_SLASH, BINOP_DIV, true},
+	{TOK_PERCENT, BINOP_MOD, true},
 
 };
 
