@@ -7,12 +7,14 @@
 #include "../parser/ast.h"
 #include "../parser/validate_ast.h"
 #include "../parser/free_ast.h"
+#include "../parser/print_ast.h"
 
 
 static void print_usage(const char* program_name){
 
-	fprintf(stderr, "Usage: %s input.c [output[.ll]]\n", program_name);
+	fprintf(stderr, "Usage: %s [--dump-ast] input.c [output[.ll]]\n", program_name);
 	fprintf(stderr, "Writes LLVM IR to the output file (default out.ll). \".ll\" is added if the name doesn't end in it.\n");
+	fprintf(stderr, "--dump-ast prints the parsed tree to stdout.\n");
 
 }
 
@@ -30,6 +32,22 @@ static bool ends_with(const char* str, const char* suffix){
 int main(int argc, char* argv[]){
 
 	const char* program_name = (argc > 0 && argv[0] != NULL) ? argv[0] : "compiler";
+
+	// --dump-ast can go anywhere; remove it so the rest sees only file names
+	bool dump_ast = false;
+
+	for(int i = 1; i < argc; i++){
+
+		if(strcmp(argv[i], "--dump-ast") == 0){
+
+			dump_ast = true;
+			memmove(&argv[i], &argv[i + 1], (argc - i) * sizeof(char*));
+			argc--;
+			i--;
+
+		}
+
+	}
 
 	if(argc < 2){
 
@@ -93,6 +111,12 @@ int main(int argc, char* argv[]){
 
 	ast_node_t ast = build_ast(input);
 	fclose(input);
+
+	if(dump_ast){
+
+		print_ast(stdout, ast);
+
+	}
 
 	// validate_ast() also fails when the lexer or parser reported errors.
 	bool valid = validate_ast(ast);

@@ -12,20 +12,25 @@
 
 
 
+static token_t make_token(token_type_t type, const char* string, int line, int column);
+static token_type_t skip_whitespace_and_comments(FILE* cF, pos_t* lc, token_t* skipped_into);
+
+
+
 token_t next_token(FILE *cF, pos_t* lc){
 
-	int c = -1;
-	pos_t start;
+	//a '/' has to be read to tell it from a comment, so a lone '/' (or an
+	//unterminated comment's error) comes back from here as a finished token
+	token_t skipped_into;
 
-	do{
+	if(skip_whitespace_and_comments(cF, lc, &skipped_into) != TOK_EOF){
 
-		start = *lc;
-		c = advance_char(cF, lc);
+		return skipped_into;
 
 	}
-	while(isspace(c));
 
-
+	pos_t start = *lc;
+	int c = advance_char(cF, lc);
 
 	int line = start.line;
 	int column = start.column;
@@ -33,60 +38,73 @@ token_t next_token(FILE *cF, pos_t* lc){
 
 	switch(c){
 
-		case EOF:
-			{
-				char* string = strdup("EOF");
-				return (token_t){TOK_EOF, string, line, column};
-				break;
-			}
-		case '+':
-			{
-				char* string = strdup("+");
-				return (token_t){TOK_PLUS, string, line, column};
-				break;
-			}
+		case EOF:	return make_token(TOK_EOF, "EOF", line, column);
 
-		case '=':{
+		case '+':	return make_token(TOK_PLUS, "+", line, column);
+		case '-':	return make_token(TOK_MINUS, "-", line, column);
+		case '*':	return make_token(TOK_STAR, "*", line, column);
+		case '%':	return make_token(TOK_PERCENT, "%", line, column);
 
-				char* string = strdup("=");
-				return (token_t){TOK_EQ, string, line, column};
-				break;
-			}
+		case '=':
+			if(look_ahead(cF) == '='){
 
-		case '(':
-			{
-				char* string = strdup("(");
-				return (token_t){TOK_LPARENTH, string, line, column};
-				break;
-			}
+				advance_char(cF, lc);
+				return make_token(TOK_EQ, "==", line, column);
 
-		case ')':
-			{
-				char* string = strdup(")");
-				return (token_t){TOK_RPARENTH, string, line, column};
-				break;
 			}
+			return make_token(TOK_ASSIGN, "=", line, column);
 
-		case '{':
-			{
-				char* string = strdup("{");
-				return (token_t){TOK_LBRACE, string, line, column};
-				break;
-			}
+		case '!':
+			if(look_ahead(cF) == '='){
 
-		case '}':
-			{
-				char* string = strdup("}");
-				return (token_t){TOK_RBRACE, string, line, column};
-				break;
-			}
+				advance_char(cF, lc);
+				return make_token(TOK_NE, "!=", line, column);
 
-		case ';':
-			{
-				char* string = strdup(";");
-				return (token_t){TOK_SEMI, string, line, column};
-				break;
 			}
+			return make_token(TOK_BANG, "!", line, column);
+
+		case '<':
+			if(look_ahead(cF) == '='){
+
+				advance_char(cF, lc);
+				return make_token(TOK_LE, "<=", line, column);
+
+			}
+			return make_token(TOK_LT, "<", line, column);
+
+		case '>':
+			if(look_ahead(cF) == '='){
+
+				advance_char(cF, lc);
+				return make_token(TOK_GE, ">=", line, column);
+
+			}
+			return make_token(TOK_GT, ">", line, column);
+
+		case '&':
+			if(look_ahead(cF) == '&'){
+
+				advance_char(cF, lc);
+				return make_token(TOK_AND_AND, "&&", line, column);
+
+			}
+			break;
+
+		case '|':
+			if(look_ahead(cF) == '|'){
+
+				advance_char(cF, lc);
+				return make_token(TOK_OR_OR, "||", line, column);
+
+			}
+			break;
+
+		case '(':	return make_token(TOK_LPARENTH, "(", line, column);
+		case ')':	return make_token(TOK_RPARENTH, ")", line, column);
+		case '{':	return make_token(TOK_LBRACE, "{", line, column);
+		case '}':	return make_token(TOK_RBRACE, "}", line, column);
+		case ';':	return make_token(TOK_SEMI, ";", line, column);
+		case ',':	return make_token(TOK_COMMA, ",", line, column);
 
 	}
 
@@ -113,6 +131,94 @@ token_t next_token(FILE *cF, pos_t* lc){
 	fprintf(stderr, "Error (%d, %d): Invalid token: %s\n", line, column, err_string);
 	return (token_t){TOK_ERROR, err_string, line, column};
 
+
+}
+
+
+static token_t make_token(token_type_t type, const char* string, int line, int column){
+
+	return (token_t){type, strdup(string), line, column};
+
+}
+
+
+//skips whitespace, "// line" comments and "/* block */" comments.
+//Returns TOK_EOF when the next character starts a token. If it reads a lone
+//'/' (division), or a block comment is never closed, it fills in token and
+//returns its type (TOK_SLASH or TOK_ERROR).
+static token_type_t skip_whitespace_and_comments(FILE* cF, pos_t* lc, token_t* token){
+
+	while(true){
+
+		int c = look_ahead(cF);
+
+		if(isspace(c)){
+
+			advance_char(cF, lc);
+			continue;
+
+		}
+
+		if(c != '/'){
+
+			return TOK_EOF;
+
+		}
+
+		pos_t start = *lc;
+		advance_char(cF, lc);
+
+		int next = look_ahead(cF);
+
+		if(next == '/'){
+
+			while(look_ahead(cF) != '\n' && look_ahead(cF) != EOF){
+
+				advance_char(cF, lc);
+
+			}
+
+		}
+		else if(next == '*'){
+
+			advance_char(cF, lc);
+
+			bool closed = false;
+			int prev = 0;
+
+			while(look_ahead(cF) != EOF){
+
+				int curr = advance_char(cF, lc);
+
+				if(prev == '*' && curr == '/'){
+
+					closed = true;
+					break;
+
+				}
+
+				prev = curr;
+
+			}
+
+			if(!closed){
+
+				fprintf(stderr, "Error (%d, %d): Unterminated comment.\n", start.line, start.column);
+				*token = make_token(TOK_ERROR, "/*", start.line, start.column);
+				return TOK_ERROR;
+
+			}
+
+		}
+		else{
+
+			//a lone '/' is the division operator
+			*token = make_token(TOK_SLASH, "/", start.line, start.column);
+			return TOK_SLASH;
+
+		}
+
+	}
 
 }
 
@@ -250,6 +356,21 @@ token_t create_keyword_or_identifier_token(FILE *cF, char c, pos_t* lc, pos_t st
 	if(strcmp(word, "if") == 0){
 
 		return (token_t){TOK_IF, string, line, start_column};
+
+	}
+	else if(strcmp(word, "else") == 0){
+
+		return (token_t){TOK_ELSE, string, line, start_column};
+
+	}
+	else if(strcmp(word, "while") == 0){
+
+		return (token_t){TOK_WHILE, string, line, start_column};
+
+	}
+	else if(strcmp(word, "for") == 0){
+
+		return (token_t){TOK_FOR, string, line, start_column};
 
 	}
 	else if(strcmp(word, "int") == 0){
