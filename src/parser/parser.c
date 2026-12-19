@@ -608,7 +608,7 @@ ast_node_t parse_assignment(parser_t* parser){
 
 static const operator_entry_t logical_or_operators[] = {
 
-	{TOK_OR_OR, BINOP_LOGICAL_OR, false},
+	{TOK_OR_OR, BINOP_LOGICAL_OR, true},
 
 };
 
@@ -632,7 +632,7 @@ ast_node_t parse_logical_or(parser_t* parser){
 
 static const operator_entry_t logical_and_operators[] = {
 
-	{TOK_AND_AND, BINOP_LOGICAL_AND, false},
+	{TOK_AND_AND, BINOP_LOGICAL_AND, true},
 
 };
 
