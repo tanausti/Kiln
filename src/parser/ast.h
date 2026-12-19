@@ -38,7 +38,7 @@ declaration
     -> "int" IDENTIFIER ( "=" expression )? ";"
 
 if_statement
-    -> "if" "(" expression ")" body ( "else" body )?              (else: not yet)
+    -> "if" "(" expression ")" body ( "else" ( if_statement | body ) )?
 
 while_statement
     -> "while" "(" expression ")" body                            (not yet)
@@ -225,6 +225,10 @@ typedef struct if_statement {
 
     // an AST_BLOCK for now (see parse_body)
     ast_node_t* body;
+
+    // NULL when there is no else; an AST_IF_STATEMENT for "else if",
+    // otherwise whatever parse_body returned
+    ast_node_t* else_body;
 
 } if_statement_t;
 

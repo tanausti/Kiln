@@ -88,6 +88,13 @@ void print_ast_child(FILE* out, ast_node_t* ast, int indent_level){
 			fprintf(out, "if\n");
 			print_optional(out, "condition", ast->as.if_statement.condition_node, child);
 			print_optional(out, "body", ast->as.if_statement.body, child);
+
+			if(ast->as.if_statement.else_body != NULL){
+
+				print_optional(out, "else", ast->as.if_statement.else_body, child);
+
+			}
+
 			break;
 
 		case AST_WHILE:
