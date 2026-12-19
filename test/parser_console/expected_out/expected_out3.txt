@@ -1,8 +1,0 @@
-Syntax error (1, 5): expected identifier.
-Syntax error (3, 9): expected token ')'
-Syntax error (3, 9): expected token '{'
-Syntax error (5, 9): expected ';' at end of statement.
-Syntax error (8, 1): expected ';' at end of statement.
-Syntax error (19, 9): expected primary to close expression.
-Syntax error (19, 9): expected ';' at end of statement.
-Syntax error (21, 1): expected ';' at end of statement.

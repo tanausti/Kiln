@@ -1,3 +1,0 @@
-Error (2, 19): Invalid token: $
-Error (4, 13): Identifier exceeded maximum length. 
-Error (4, 144): Constant exceeded maximum length. 
