@@ -1,6 +1,6 @@
 # Kiln
 
-Kiln is a compiler for a subset of the C programming language, implemented in C, that generates LLVM IR. It includes the core stages of a modern compiler, including lexical analysis, recursive-descent parsing, abstract syntax tree (AST) construction, and IR code generation. The generated LLVM IR can be compiled into native executables using the LLVM toolchain.
+Kiln is a compiler for a subset of the C programming language, implemented in C, that generates LLVM IR. It includes the core stages of a modern compiler, including lexical analysis, recursive-descent parsing, abstract syntax tree (AST) construction, semantic validation, and IR code generation. The generated LLVM IR can be compiled into native executables using the LLVM toolchain.
 
 This project was developed to explore systems programming and language design while creating a modular compiler architecture that can later be extended with additional C language features.
 
@@ -19,7 +19,7 @@ Kiln requires the following tools:
 On Ubuntu/Debian:
 
 ```bash
-sudo apt install build-essential llvm clang libllvm-dev
+sudo apt install build-essential llvm-dev clang
 ```
 
 On Arch Linux:
@@ -42,9 +42,11 @@ brew install llvm
 * Lexical analysis (tokenization)
 * Recursive-descent parser
 * Abstract syntax tree (AST) generation
+* Semantic validation of the AST
 * LLVM IR code generation
-* Lex and parse error reporting
-* Custom regression test harness
+* Lex, parse and validation error reporting
+* `--dump-ast` to print the parsed tree
+* Tests that compare Kiln's output against clang
 
 ---
 
@@ -52,13 +54,14 @@ brew install llvm
 
 Kiln currently supports:
 
-* 32-bit integer literals
-* Variable declarations and assignments
-* Arithmetic expressions
-* `if` statements
-* Function definitions
-* Function calls
+* The `int` type (32-bit) and integer literals
+* Variable declarations (one per statement, optionally initialized), assignment and chained assignment
+* Arithmetic (`+ - * / %`), comparison (`== != < <= > >=`), logical (`&& || !`, short-circuiting) and unary `-` operators
+* `if`/`else`, `while` and `for` (including a declaration in the init clause and empty clauses)
+* Blocks with C scoping and shadowing, braceless bodies and empty statements
+* Function definitions with `int` parameters, function calls and recursion
 * `return` statements
+* `//` and `/* */` comments
 
 ---
 
@@ -79,10 +82,13 @@ Recursive Descent Parser
 Abstract Syntax Tree (AST)
     │
     ▼
+Validation (validate_ast)
+    │
+    ▼
 LLVM IR Generation
 ```
 
-The lexer converts source code into tokens. The parser consumes these tokens and constructs an abstract syntax tree representing the program structure. The backend traverses the AST and generates LLVM Intermediate Representation (IR), which can then be compiled into a native executable using LLVM tools such as `clang`.
+The lexer converts source code into tokens. The parser consumes these tokens and constructs an abstract syntax tree representing the program structure. The validator rejects invalid programs, such as undeclared variables or calls with the wrong number of arguments. The backend traverses the AST and generates LLVM Intermediate Representation (IR), which can then be compiled into a native executable using LLVM tools such as `clang`.
 
 ---
 
@@ -104,7 +110,7 @@ make
 The compiler executable will be generated in:
 
 ```text
-bin/kiln
+bin/compiler
 ```
 
 ---
@@ -150,7 +156,7 @@ make clean
 Compile a C source file into LLVM IR:
 
 ```bash
-./bin/kiln input.c output.ll
+./bin/compiler input.c output.ll
 ```
 
 Compile the generated LLVM IR into a native executable:
@@ -163,6 +169,12 @@ Run the executable:
 
 ```bash
 ./output
+```
+
+If no output name is given, Kiln writes `out.ll`. To print the parsed tree to stdout (even when there are syntax errors), add `--dump-ast`:
+
+```bash
+./bin/compiler --dump-ast input.c
 ```
 
 ---
@@ -191,7 +203,7 @@ int main() {
 Generate LLVM IR:
 
 ```bash
-./bin/kiln add.c add.ll
+./bin/compiler add.c add.ll
 ```
 
 Example output (`add.ll`):
@@ -204,10 +216,9 @@ source_filename = "add.ll"
 define i32 @add() {
 entry:
   %x = alloca i32, align 4
-  %load_var = load i32, ptr %x, align 4
   store i32 2, ptr %x, align 4
-  %load_var1 = load i32, ptr %x, align 4
-  %sum = add i32 1, %load_var1
+  %load_var = load i32, ptr %x, align 4
+  %sum = add i32 1, %load_var
   ret i32 %sum
 }
 
@@ -215,7 +226,7 @@ define i32 @main() {
 entry:
   %calltmp = call i32 @add()
   %sum = add i32 %calltmp, 3
-  %boolean = icmp ne i32 %sum, i32 0
+  %boolean = icmp ne i32 %sum, 0
   br i1 %boolean, label %then, label %end
 
 then:                                             ; preds = %entry
@@ -237,14 +248,15 @@ clang add.ll -o add
 
 ## Error Reporting
 
-Kiln reports lex and parse errors with source locations.
+Kiln reports lex, parse and validation errors with source locations.
 
 Example:
 
 
 
 ```text
-Syntax error (2, 12): expected ';' at end of statement.
+Syntax error (1, 22): expected ';' after the return statement, found '}'.
+Error (3, 12): use of undeclared variable 'y'.
 ```
 
 ---
@@ -259,7 +271,7 @@ Run every test from the repo root:
 make test
 ```
 
-This builds the compiler and runs `test/compare.sh`. Each program prints `PASS` or `FAIL` (with the reason, such as a different exit code or Kiln rejecting the program), followed by a summary like `16/16 passed.` The script exits nonzero if any program fails.
+This builds the compiler and runs `test/compare.sh`. Each program prints `PASS` or `FAIL` (with the reason, such as a different exit code or Kiln rejecting the program), followed by a summary like `63/63 passed.` The script exits nonzero if any program fails.
 
 Run only some programs:
 

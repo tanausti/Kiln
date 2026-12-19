@@ -1,13 +1,13 @@
 # Kiln
 
 A compiler for a small subset of C, written in C, that emits LLVM IR through the LLVM C API.
-Develop in Linux or WSL (Ubuntu 24.04 with LLVM 18 is the reference setup).
+Develop in Linux or WSL (Ubuntu 24.04 with LLVM 18 is the reference setup). Building needs the LLVM headers (`llvm-18-dev` or `llvm-dev`, not just `llvm`) and `clang` for the tests.
 
 ## Commands
 
 Run everything from the repo root.
 
-- `make`: build the compiler to `bin/compiler` (the README says `bin/kiln`, but the real target is `bin/compiler`).
+- `make`: build the compiler to `bin/compiler`.
 - `make test`: build the compiler and run the clang comparison tests, exit nonzero if any test fails. **Run this after every change.**
 - `make asan`: clean rebuild with clang plus AddressSanitizer and UBSan, run the tests, then clean. Run it before finishing any change that touches memory (AST building, freeing, token strings).
 - `make compdb`: regenerate `compile_commands.json` for clangd.
@@ -16,6 +16,10 @@ Run everything from the repo root.
 - `./bin/compiler --dump-ast input.c` prints the parsed tree to stdout (even when there are syntax errors), which helps when changing the parser.
 
 `LLVM_CONFIG` is auto-detected (`llvm-config`, else the newest `/usr/bin/llvm-config-NN`). Override with `make LLVM_CONFIG=...`.
+
+## Language
+
+Kiln compiles a C subset with only `int`: functions with `int` parameters, calls and recursion, local variables (one per declaration) with C block scoping, `if`/`else`, `while`, `for`, blocks, braceless bodies, `return`, and the operators `= + - * / % == != < <= > >= && || !` and unary `-`. There are no other types, globals, pointers, arrays or output yet.
 
 ## Layout
 
@@ -28,7 +32,7 @@ The pipeline is lexer, parser (builds the AST), validate_ast, then IR generation
 
 ## Tests
 
-`make test` builds the compiler and runs `test/compare.sh`, which compiles each `test/programs/*.c` with Kiln and with clang, runs both, and fails if stdout or the exit code differs. Pass file paths to `test/compare.sh` to run only those programs.
+`make test` builds the compiler and runs `test/compare.sh`, which compiles each `test/programs/*.c` with Kiln and with clang, runs both, and fails if stdout or the exit code differs. Pass file paths to `test/compare.sh` to run only those programs. GitHub Actions (`.github/workflows/test.yml`) runs `make test` and `make asan` on every pull request; wait for it to pass before merging.
 
 To add a test, add a `.c` file to `test/programs/`. Use only features Kiln supports, avoid undefined behavior (clang is the reference), and report results through `main`'s exit code (0 to 255) until Kiln supports output.
 
