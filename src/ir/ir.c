@@ -156,9 +156,28 @@ LLVMValueRef function_declaration_to_llvm(function_prototype_t function_prototyp
 
 	}
 
-	LLVMTypeRef llvm_function_type = LLVMFunctionType(llvm_return_type, NULL, 0, 0);
+	//every parameter is an int
+	int num_parameters = function_prototype.parameters.size;
+	LLVMTypeRef* llvm_parameter_types = malloc((num_parameters > 0 ? num_parameters : 1) * sizeof(LLVMTypeRef));
 
-	return LLVMAddFunction(llvm_context->module, function_prototype.function_name, llvm_function_type);
+	for(int i = 0; i < num_parameters; i++){
+
+		llvm_parameter_types[i] = llvm_context->int_type;
+
+	}
+
+	LLVMTypeRef llvm_function_type = LLVMFunctionType(llvm_return_type, llvm_parameter_types, num_parameters, 0);
+	free(llvm_parameter_types);
+
+	LLVMValueRef llvm_function = LLVMAddFunction(llvm_context->module, function_prototype.function_name, llvm_function_type);
+
+	for(int i = 0; i < num_parameters; i++){
+
+		LLVMSetValueName2(LLVMGetParam(llvm_function, i), function_prototype.parameters.children[i]->as.declaration.name, strlen(function_prototype.parameters.children[i]->as.declaration.name));
+
+	}
+
+	return llvm_function;
 
 }
 
@@ -174,9 +193,29 @@ void function_to_llvm(function_t function, LLVMValueRef llvm_function, llvm_cont
 	LLVMPositionBuilderAtEnd(llvm_context->builder, llvm_function_entry);
 
 
+	parameters_to_llvm(function.function_prototype.parameters, llvm_function, llvm_context);
+
 	block_to_llvm(function.body, llvm_context);
 
 	finish_function(llvm_context);
+
+}
+
+
+//Each parameter becomes a local variable: an alloca that starts out holding
+//the argument, so the body can assign to it like any other variable.
+void parameters_to_llvm(vector_tree_t parameters, LLVMValueRef llvm_function, llvm_context_t* llvm_context){
+
+	for(int i = 0; i < parameters.size; i++){
+
+		char* var_name = strdup(parameters.children[i]->as.declaration.name);
+
+		LLVMValueRef llvm_var_ptr = LLVMBuildAlloca(llvm_context->builder, llvm_context->int_type, var_name);
+		LLVMBuildStore(llvm_context->builder, LLVMGetParam(llvm_function, i), llvm_var_ptr);
+
+		append_var_ptr_ll_node(llvm_var_ptr, var_name, llvm_context);
+
+	}
 
 }
 
@@ -545,7 +584,20 @@ LLVMValueRef function_call_to_llvm(func_call_t func_call, llvm_context_t* llvm_c
 	LLVMValueRef llvm_callee_ref = function_from_name(func_call.callee, llvm_context);
 	LLVMTypeRef llvm_callee_type = LLVMGlobalGetValueType(llvm_callee_ref);
 
-	return LLVMBuildCall2(llvm_context->builder, llvm_callee_type, llvm_callee_ref, NULL, 0, "calltmp");
+	//arguments are evaluated left to right (C leaves the order unspecified)
+	int num_arguments = func_call.arguments.size;
+	LLVMValueRef* llvm_arguments = malloc((num_arguments > 0 ? num_arguments : 1) * sizeof(LLVMValueRef));
+
+	for(int i = 0; i < num_arguments; i++){
+
+		llvm_arguments[i] = expression_to_llvm(func_call.arguments.children[i], llvm_context);
+
+	}
+
+	LLVMValueRef llvm_call = LLVMBuildCall2(llvm_context->builder, llvm_callee_type, llvm_callee_ref, llvm_arguments, num_arguments, "calltmp");
+	free(llvm_arguments);
+
+	return llvm_call;
 
 }
 

@@ -27,6 +27,8 @@ ast_node_t parse_program_node(parser_t* parser);
 function_list_t parse_function_list(parser_t* parser);
 ast_node_t parse_function_node(parser_t* parser);
 function_prototype_t parse_function_prototype(parser_t* parser);
+void parse_parameters(parser_t* parser, vector_tree_t* parameters);
+ast_node_t parse_parameter(parser_t* parser);
 block_t parse_block(parser_t* parser);
 
 // statements
@@ -50,6 +52,7 @@ ast_node_t parse_term(parser_t* parser);
 ast_node_t parse_factor(parser_t* parser);
 ast_node_t parse_unary(parser_t* parser);
 ast_node_t parse_primary_node(parser_t* parser);
+void parse_arguments(parser_t* parser, vector_tree_t* arguments);
 primary_t parse_primary_func_call(char* identifier_name);
 primary_t parse_primary_variable(char* identifier_name);
 primary_t parse_primary_literal(char* token_string);

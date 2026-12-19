@@ -53,7 +53,15 @@ void print_ast_child(FILE* out, ast_node_t* ast, int indent_level){
 			{
 				function_prototype_t prototype = ast->as.function.function_prototype;
 
-				fprintf(out, "function int %s()\n", prototype.function_name);
+				fprintf(out, "function int %s(", prototype.function_name);
+
+				for(int i = 0; i < prototype.parameters.size; i++){
+
+					fprintf(out, "%sint %s", (i > 0) ? ", " : "", prototype.parameters.children[i]->as.declaration.name);
+
+				}
+
+				fprintf(out, ")\n");
 				print_block(out, ast->as.function.body, child);
 				break;
 			}
@@ -135,7 +143,14 @@ void print_ast_child(FILE* out, ast_node_t* ast, int indent_level){
 						fprintf(out, "variable %s\n", primary.as.variable.name);
 						break;
 					case PRIMARY_FUNC_CALL:
-						fprintf(out, "call %s()\n", primary.as.func_call.callee);
+						fprintf(out, "call %s(%s)\n", primary.as.func_call.callee, (primary.as.func_call.arguments.size > 0) ? "..." : "");
+
+						for(int i = 0; i < primary.as.func_call.arguments.size; i++){
+
+							print_ast_child(out, primary.as.func_call.arguments.children[i], child);
+
+						}
+
 						break;
 
 				}

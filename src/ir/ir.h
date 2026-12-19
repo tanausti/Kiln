@@ -51,6 +51,7 @@ void program_to_llvm(program_t program, llvm_context_t* llvm_data);
 void function_list_to_llvm(function_list_t function_list, llvm_context_t* llvm_context);
 LLVMValueRef function_declaration_to_llvm(function_prototype_t function_prototype, llvm_context_t* llvm_context);
 void function_to_llvm(function_t function, LLVMValueRef llvm_function, llvm_context_t* llvm_data);
+void parameters_to_llvm(vector_tree_t parameters, LLVMValueRef llvm_function, llvm_context_t* llvm_context);
 void finish_function(llvm_context_t* llvm_context);
 void append_function_ll_node(LLVMValueRef function, llvm_context_t* llvm_context);
 bool current_block_is_terminated(llvm_context_t* llvm_context);

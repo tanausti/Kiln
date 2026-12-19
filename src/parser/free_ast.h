@@ -22,6 +22,7 @@ void free_unary_expression(unary_expression_t unary_expression);
 void free_primary(primary_t primary);
 void free_func_call(func_call_t func_call);
 void free_variable(variable_t variable);
+void free_vector_tree(vector_tree_t vector_tree);
 
 
 #endif
