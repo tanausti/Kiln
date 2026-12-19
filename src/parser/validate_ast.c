@@ -15,7 +15,6 @@ Checks that a parsed program can be turned into IR. The program is invalid if:
   - a function is called but never defined (it may be defined later in the file)
   - a variable is used before it is declared, or outside the block that declares it
   - a variable name is declared twice in the same function
-  - "int" is not followed by a variable name, as in "int 5;"
   - the left side of "=" is not a variable, as in "1 = 2;"
 
 Variables belong to the function that declares them, and are visible from their
@@ -57,10 +56,11 @@ typedef struct validate_context {
 
 
 static void validate_function(function_t function, validate_context_t* context);
-static void validate_statement_list(statement_list_t statement_list, validate_context_t* context);
-static void validate_statement(statement_t statement, validate_context_t* context);
-static void validate_declaration(ast_node_t* declaration, ast_node_t* keyword, validate_context_t* context);
+static void validate_block(block_t block, validate_context_t* context);
+static void validate_statement(ast_node_t* statement, validate_context_t* context);
+static void validate_declaration(ast_node_t* declaration_node, validate_context_t* context);
 static void validate_expression(ast_node_t* expression, validate_context_t* context);
+static void validate_binary_expression(ast_node_t* expression, validate_context_t* context);
 static void validate_error(validate_context_t* context, ast_node_t* node, const char* format, const char* name);
 
 static void name_list_add(name_list_t* list, char* name);
@@ -145,34 +145,19 @@ static void validate_function(function_t function, validate_context_t* context){
 	context->declared.size = 0;
 	context->visible.size = 0;
 
-	validate_statement_list(function.statement_list, context);
+	validate_block(function.body, context);
 
 }
 
 
-static void validate_statement_list(statement_list_t statement_list, validate_context_t* context){
+static void validate_block(block_t block, validate_context_t* context){
 
 	// names declared in this block stop being visible at its end
 	int visible_at_start = context->visible.size;
 
-	for(int i = 0; i < statement_list.vector_tree.size; i++){
+	for(int i = 0; i < block.statements.size; i++){
 
-		ast_node_t* node = statement_list.vector_tree.children[i];
-
-		switch(node->type){
-
-			case AST_IF_STATEMENT:
-				validate_expression(node->as.if_statement.condition_node, context);
-				validate_statement_list(node->as.if_statement.statement_list, context);
-				break;
-			case AST_STATEMENT:
-				validate_statement(node->as.statement, context);
-				break;
-			default:
-				validate_error(context, node, "Internal error: unexpected node in a statement list.", NULL);
-				break;
-
-		}
+		validate_statement(block.statements.children[i], context);
 
 	}
 
@@ -181,36 +166,42 @@ static void validate_statement_list(statement_list_t statement_list, validate_co
 }
 
 
-//a statement is [keyword] expression
-static void validate_statement(statement_t statement, validate_context_t* context){
+static void validate_statement(ast_node_t* statement, validate_context_t* context){
 
-	vector_tree_t children = statement.vector_tree;
+	switch(statement->type){
 
-	if(children.size == 2 && children.children[0]->type == AST_KEYWORD){
+		case AST_RETURN:
+			validate_expression(statement->as.return_statement.expression, context);
+			break;
 
-		ast_node_t* keyword = children.children[0];
-		ast_node_t* expression = children.children[1];
+		case AST_DECLARATION:
+			validate_declaration(statement, context);
+			break;
 
-		if(keyword->as.keyword == KEYW_INT){
+		case AST_EXPR_STMT:
+			validate_expression(statement->as.expr_stmt.expression, context);
+			break;
 
-			validate_declaration(expression, keyword, context);
+		case AST_BLOCK:
+			validate_block(statement->as.block, context);
+			break;
 
-		}
-		else{
+		case AST_IF_STATEMENT:
+			validate_expression(statement->as.if_statement.condition_node, context);
+			validate_statement(statement->as.if_statement.body, context);
+			break;
 
-			validate_expression(expression, context);
+		case AST_WHILE:
+			validate_error(context, statement, "Internal error: while loops are not supported yet.", NULL);
+			break;
 
-		}
+		case AST_FOR:
+			validate_error(context, statement, "Internal error: for loops are not supported yet.", NULL);
+			break;
 
-	}
-	else if(children.size == 1){
-
-		validate_expression(children.children[0], context);
-
-	}
-	else{
-
-		validate_error(context, NULL, "Internal error: malformed statement.", NULL);
+		default:
+			validate_error(context, statement, "Internal error: unexpected node in a block.", NULL);
+			break;
 
 	}
 
@@ -218,38 +209,26 @@ static void validate_statement(statement_t statement, validate_context_t* contex
 
 
 //"int x;" or "int x = expression;"
-static void validate_declaration(ast_node_t* declaration, ast_node_t* keyword, validate_context_t* context){
+static void validate_declaration(ast_node_t* declaration_node, validate_context_t* context){
 
-	ast_node_t* variable_node = declaration;
+	declaration_t declaration = declaration_node->as.declaration;
 
-	if(declaration->type == AST_BINARY_EXPRESSION && declaration->as.binary_expression.operator == '='){
+	// check the initializer before declaring the name, so "int x = x;" is an error
+	if(declaration.initializer != NULL){
 
-		variable_node = declaration->as.binary_expression.left;
-
-		// check the initializer before declaring the name, so "int x = x;" is an error
-		validate_expression(declaration->as.binary_expression.right, context);
+		validate_expression(declaration.initializer, context);
 
 	}
 
-	if(variable_node->type != AST_PRIMARY || variable_node->as.primary.type != PRIMARY_VARIABLE){
+	if(name_list_contains(&context->declared, declaration.name)){
 
-		ast_node_t* where = (variable_node->line > 0) ? variable_node : keyword;
-		validate_error(context, where, "expected a variable name after 'int'.", NULL);
+		validate_error(context, declaration_node, "variable '%s' is already declared in this function.", declaration.name);
 		return;
 
 	}
 
-	char* name = variable_node->as.primary.as.variable.name;
-
-	if(name_list_contains(&context->declared, name)){
-
-		validate_error(context, variable_node, "variable '%s' is already declared in this function.", name);
-		return;
-
-	}
-
-	name_list_add(&context->declared, name);
-	name_list_add(&context->visible, name);
+	name_list_add(&context->declared, declaration.name);
+	name_list_add(&context->visible, declaration.name);
 
 }
 
@@ -299,39 +278,46 @@ static void validate_expression(ast_node_t* expression, validate_context_t* cont
 				break;
 			}
 		case AST_BINARY_EXPRESSION:
-			{
-				binary_expression_t binary_expression = expression->as.binary_expression;
+			validate_binary_expression(expression, context);
+			break;
 
-				if(binary_expression.operator == '='){
+		case AST_UNARY_EXPRESSION:
+			validate_expression(expression->as.unary_expression.operand, context);
+			break;
 
-					ast_node_t* left = binary_expression.left;
-
-					if(left->type != AST_PRIMARY || left->as.primary.type != PRIMARY_VARIABLE){
-
-						validate_error(context, left, "the left side of '=' must be a variable.", NULL);
-						validate_expression(binary_expression.right, context);
-						break;
-
-					}
-
-				}
-
-				validate_expression(binary_expression.left, context);
-				validate_expression(binary_expression.right, context);
-				break;
-			}
 		case AST_ERROR:
-			{
-				validate_error(context, expression, "Internal error: syntax error node found, but no syntax error was reported.", NULL);
-				break;
-			}
+			validate_error(context, expression, "Internal error: syntax error node found, but no syntax error was reported.", NULL);
+			break;
+
 		default:
-			{
-				validate_error(context, expression, "Internal error: unexpected node in an expression.", NULL);
-				break;
-			}
+			validate_error(context, expression, "Internal error: unexpected node in an expression.", NULL);
+			break;
 
 	}
+
+}
+
+
+static void validate_binary_expression(ast_node_t* expression, validate_context_t* context){
+
+	binary_expression_t binary_expression = expression->as.binary_expression;
+
+	if(binary_expression.op == BINOP_ASSIGN){
+
+		ast_node_t* left = binary_expression.left;
+
+		if(left->type != AST_PRIMARY || left->as.primary.type != PRIMARY_VARIABLE){
+
+			validate_error(context, left, "the left side of '=' must be a variable.", NULL);
+			validate_expression(binary_expression.right, context);
+			return;
+
+		}
+
+	}
+
+	validate_expression(binary_expression.left, context);
+	validate_expression(binary_expression.right, context);
 
 }
 

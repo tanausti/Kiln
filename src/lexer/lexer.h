@@ -6,27 +6,50 @@
 
 #define MAX_TOKEN_LENGTH 128
 
+// Every token the planned language uses is listed here, even when the parser
+// doesn't support it yet (the parser reports "... is not supported yet").
+// Add new tokens at the end of their group.
 typedef enum token_type{
 
 
 	TOK_EOF,
 
+	// keywords
 	TOK_INT_TYPE,
 	TOK_RETURN,
 	TOK_IF,
+	TOK_ELSE,
+	TOK_WHILE,
+	TOK_FOR,
 
 	TOK_INT_LITERAL,
 
-	TOK_PLUS,
-	TOK_EQ,
+	// operators
+	TOK_PLUS,	// +
+	TOK_MINUS,	// -
+	TOK_STAR,	// *
+	TOK_SLASH,	// /
+	TOK_PERCENT,	// %
+	TOK_BANG,	// !
+	TOK_ASSIGN,	// =
+	TOK_EQ,		// ==
+	TOK_NE,		// !=
+	TOK_LT,		// <
+	TOK_LE,		// <=
+	TOK_GT,		// >
+	TOK_GE,		// >=
+	TOK_AND_AND,	// &&
+	TOK_OR_OR,	// ||
 
 	TOK_IDENTIFIER,
 
+	// punctuation
 	TOK_LPARENTH,
 	TOK_RPARENTH,
 	TOK_LBRACE,
 	TOK_RBRACE,
 	TOK_SEMI,
+	TOK_COMMA,
 
 	TOK_ERROR
 

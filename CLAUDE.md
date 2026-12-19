@@ -13,6 +13,7 @@ Run everything from the repo root.
 - `make compdb`: regenerate `compile_commands.json` for clangd.
 - `make clean`: remove build outputs.
 - `./bin/compiler input.c out.ll` then `clang out.ll -o out` (or `lli-18 out.ll`) to try a program end to end.
+- `./bin/compiler --dump-ast input.c` prints the parsed tree to stdout (even when there are syntax errors), which helps when changing the parser.
 
 `LLVM_CONFIG` is auto-detected (`llvm-config`, else the newest `/usr/bin/llvm-config-NN`). Override with `make LLVM_CONFIG=...`.
 
@@ -21,7 +22,7 @@ Run everything from the repo root.
 The pipeline is lexer, parser (builds the AST), validate_ast, then IR generation.
 
 - `src/lexer/`: `next_token()` turns a `FILE*` into tokens. Token strings are heap-allocated and the caller frees them.
-- `src/parser/`: recursive-descent parser (`build_ast`), AST types in `ast.h`, `validate_ast` (rejects invalid programs), `free_ast`, `token_stack`, and AST printers.
+- `src/parser/`: recursive-descent parser (`build_ast`), AST types in `ast.h`, `validate_ast` (rejects invalid programs), `free_ast`, `token_stack`, and `print_ast` (for `--dump-ast`). Planned features that aren't built yet are already tokens, AST node types and parse functions: they parse, then report "... is not supported yet" through `not_supported()`. To build one, remove that call and fill in its `validate_ast` and `ir.c` cases.
 - `src/ir/`: walks a valid AST and emits LLVM IR (`generate_llvm_to_file`).
 - `src/compiler/compiler.c`: the CLI entry point that wires the stages together.
 

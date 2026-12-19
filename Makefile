@@ -18,6 +18,7 @@ SOURCES = \
     src/parser/parser.c \
     src/parser/free_ast.c \
     src/parser/validate_ast.c \
+    src/parser/print_ast.c \
     src/parser/token_stack.c \
     src/ir/ir.c
 
@@ -26,7 +27,7 @@ OBJECTS = $(SOURCES:src/%.c=build/%.o)
 
 build/%.o: src/%.c
 	mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $(LLVM_FLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $(LLVM_CFLAGS) -c $< -o $@
 
 TARGET = bin/compiler
 

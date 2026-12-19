@@ -3,60 +3,89 @@
 
 
 /*
- 
+
+Target grammar. Rules marked (not yet) are parsed far enough to report
+"... is not supported yet" as a syntax error, so a program that uses them is
+rejected cleanly. Each parse function in parser.c is named after its rule.
 
 program
-    -> function_list
-
-function_list
     -> function*
 
 function
-    -> function_prototype statement_list
+    -> function_prototype block
 
 function_prototype
     -> "int" IDENTIFIER "(" ")"
+     | "int" IDENTIFIER "(" parameter ( "," parameter )* ")"     (not yet)
 
-statement_list
-    -> "{" (statement | if statement)* "}"
+parameter
+    -> "int" IDENTIFIER                                           (not yet)
+
+block
+    -> "{" statement* "}"
 
 statement
-    -> keyword expression ";"
+    -> "return" expression ";"
+     | declaration
+     | if_statement
+     | while_statement                                            (not yet)
+     | for_statement                                              (not yet)
+     | block                                                      (not yet as a statement)
+     | ";"                                                        (not yet)
      | expression ";"
 
-if_statement
-    -> "if" "(" expression ")" statement_list
+declaration
+    -> "int" IDENTIFIER ( "=" expression )? ";"
 
-keyword
-    -> "return" expression
-     | "int" expression
+if_statement
+    -> "if" "(" expression ")" body ( "else" body )?              (else: not yet)
+
+while_statement
+    -> "while" "(" expression ")" body                            (not yet)
+
+for_statement
+    -> "for" "(" expression? ";" expression? ";" expression? ")" body    (not yet)
+
+body
+    -> block
+     | statement                                                  (not yet)
 
 expression
     -> assignment
 
 assignment
-    -> equality ( "=" assignment )?
+    -> logical_or ( "=" assignment )?
+
+logical_or
+    -> logical_and ( "||" logical_and )*                          (not yet)
+
+logical_and
+    -> equality ( "&&" equality )*                                (not yet)
 
 equality
-    -> comparison
+    -> comparison ( ( "==" | "!=" ) comparison )*                 (not yet)
 
 comparison
-    -> term
+    -> term ( ( "<" | "<=" | ">" | ">=" ) term )*                 (not yet)
 
 term
-    -> factor ( "+" factor )*
+    -> factor ( ( "+" | "-" ) factor )*                           ("-": not yet)
 
 factor
-    -> unary
+    -> unary ( ( "*" | "/" | "%" ) unary )*                       (not yet)
 
 unary
-    -> primary
+    -> ( "-" | "!" ) unary                                        (not yet)
+     | primary
 
 primary
     -> INTEGER
      | IDENTIFIER
      | IDENTIFIER "(" ")"
+     | IDENTIFIER "(" expression ( "," expression )* ")"          (not yet)
+     | "(" expression ")"                                         (not yet)
 
+Comments ("//" and block comments) are skipped by the lexer.
 
 */
 
@@ -145,51 +174,130 @@ typedef struct function_prototype {
 
 } function_prototype_t;
 
-typedef struct statement_list {
 
-    vector_tree_t vector_tree;
+// "{ statement* }": a function body, an if body, and (later) a nested block
+typedef struct block {
 
-} statement_list_t;
+    vector_tree_t statements;
 
-typedef struct if_statement {
+} block_t;
 
-    ast_node_t* condition_node;
-    statement_list_t statement_list;
-
-} if_statement_t;
-
-typedef struct statement {
-
-    vector_tree_t vector_tree;
-
-} statement_t;
 
 typedef struct function {
 
     function_prototype_t function_prototype;
-    statement_list_t statement_list;
+    block_t body;
 
 } function_t;
 
 
-typedef enum keyword {
+// "return expression;"
+typedef struct return_statement {
 
-    KEYW_RETURN,
-    KEYW_INT,
-    KEYW_IF
+    ast_node_t* expression;
 
-} keyword_t;
+} return_statement_t;
+
+
+// "int name;" or "int name = initializer;". The node's position is the name's.
+typedef struct declaration {
+
+    primitive_type_t primitive_type;
+    char* name;
+
+    // NULL when there is no initializer
+    ast_node_t* initializer;
+
+} declaration_t;
+
+
+// "expression;": the value is discarded
+typedef struct expr_stmt {
+
+    ast_node_t* expression;
+
+} expr_stmt_t;
+
+
+typedef struct if_statement {
+
+    ast_node_t* condition_node;
+
+    // an AST_BLOCK for now (see parse_body)
+    ast_node_t* body;
+
+} if_statement_t;
+
+
+// not built yet: the parser reports "while loops are not supported yet"
+typedef struct while_statement {
+
+    ast_node_t* condition;
+    ast_node_t* body;
+
+} while_statement_t;
+
+
+// not built yet: the parser reports "for loops are not supported yet".
+// init, condition and increment are NULL when the clause is empty.
+typedef struct for_statement {
+
+    ast_node_t* init;
+    ast_node_t* condition;
+    ast_node_t* increment;
+    ast_node_t* body;
+
+} for_statement_t;
+
+
+// Add new operators at the end.
+typedef enum binary_op {
+
+    BINOP_ASSIGN,       // =
+    BINOP_ADD,          // +
+    BINOP_SUB,          // -
+    BINOP_MUL,          // *
+    BINOP_DIV,          // /
+    BINOP_MOD,          // %
+    BINOP_EQ,           // ==
+    BINOP_NE,           // !=
+    BINOP_LT,           // <
+    BINOP_LE,           // <=
+    BINOP_GT,           // >
+    BINOP_GE,           // >=
+    BINOP_LOGICAL_AND,  // &&
+    BINOP_LOGICAL_OR    // ||
+
+} binary_op_t;
 
 
 typedef struct binary_expression {
 
     ast_node_t* left;
-    char operator;
+    binary_op_t op;
     ast_node_t* right;
 
     primitive_type_t primitive_type;
 
 } binary_expression_t;
+
+
+typedef enum unary_op {
+
+    UNOP_NEGATE,        // -
+    UNOP_NOT            // !
+
+} unary_op_t;
+
+
+typedef struct unary_expression {
+
+    unary_op_t op;
+    ast_node_t* operand;
+
+    primitive_type_t primitive_type;
+
+} unary_expression_t;
 
 
 typedef struct program {
@@ -203,6 +311,7 @@ typedef struct program {
 } program_t;
 
 
+// Add new node types at the end of their group.
 typedef enum ast_node_type {
 
     AST_ERROR,
@@ -210,12 +319,19 @@ typedef enum ast_node_type {
     AST_PROGRAM,
     AST_FUNCTION_LIST,
     AST_FUNCTION,
+
+    // statements
+    AST_RETURN,
+    AST_DECLARATION,
+    AST_EXPR_STMT,
+    AST_BLOCK,
     AST_IF_STATEMENT,
-    AST_STATEMENT,
+    AST_WHILE,
+    AST_FOR,
 
+    // expressions
     AST_BINARY_EXPRESSION,
-
-    AST_KEYWORD,
+    AST_UNARY_EXPRESSION,
     AST_PRIMARY
 
 } ast_node_type_t;
@@ -230,39 +346,44 @@ typedef struct ast_node {
 
         function_t function;
 
-        statement_list_t statement_list;
+        return_statement_t return_statement;
+
+        declaration_t declaration;
+
+        expr_stmt_t expr_stmt;
+
+        block_t block;
 
         if_statement_t if_statement;
 
-        statement_t statement;
+        while_statement_t while_statement;
 
-        keyword_t keyword;
+        for_statement_t for_statement;
 
         binary_expression_t binary_expression;
+
+        unary_expression_t unary_expression;
 
         primary_t primary;
 
     } as;
 
     // where the node starts in the source (1-based), or 0 if unknown.
-    // Set for functions (their name), keywords, primaries and binary
-    // expressions (their left operand).
+    // Statements start at their first token, except declarations (their
+    // name) and functions (their name). Binary expressions start at their
+    // left operand.
     int line;
     int column;
 
 } ast_node_t;
 
 
-ast_node_t init_error_node();
-ast_node_t init_program_node();
-ast_node_t init_keyword_node();
-ast_node_t init_primary_node();
-ast_node_t init_function_node();
-ast_node_t init_if_statement_node();
-ast_node_t init_statement_node();
-ast_node_t init_binary_expression_node();
-vector_tree_t init_vector_tree();
+// a node of the given type at an unknown position; fill in as.* yourself
+ast_node_t init_node(ast_node_type_t type);
+ast_node_t init_error_node(void);
+vector_tree_t init_vector_tree(void);
 
+// copies child to the heap and appends it; the vector owns the copy
 void vec_tree_add_right_child(vector_tree_t* parent_tree, ast_node_t child);
 
 #endif

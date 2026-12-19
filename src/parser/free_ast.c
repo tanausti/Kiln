@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include "parser.h"
 #include "free_ast.h"
 
@@ -13,52 +14,68 @@ void free_ast(ast_node_t ast){
 
 
 void free_ast_child(ast_node_t* ast){
+
+	if(ast == NULL){
+
+		return;
+
+	}
 	
 	switch(ast->type){
 
 		case AST_PROGRAM:
-			{
-				free_program(ast->as.program);
-				break;
-			}
+			free_program(ast->as.program);
+			break;
+
+		case AST_FUNCTION_LIST:
+			break;
+
 		case AST_FUNCTION:
-			{
-				free_function(ast->as.function);	
-				break;
-			}
+			free_function(ast->as.function);
+			break;
+
+		case AST_RETURN:
+			free_ast_child(ast->as.return_statement.expression);
+			break;
+
+		case AST_DECLARATION:
+			free_declaration(ast->as.declaration);
+			break;
+
+		case AST_EXPR_STMT:
+			free_ast_child(ast->as.expr_stmt.expression);
+			break;
+
+		case AST_BLOCK:
+			free_block(ast->as.block);
+			break;
 
 		case AST_IF_STATEMENT:
-			{
-				free_if_statement(ast->as.if_statement);	
-				break;
-			}
-		case AST_STATEMENT:
-			{
-				free_statement(ast->as.statement);
-				break;
-			}
+			free_if_statement(ast->as.if_statement);
+			break;
+
+		case AST_WHILE:
+			free_while_statement(ast->as.while_statement);
+			break;
+
+		case AST_FOR:
+			free_for_statement(ast->as.for_statement);
+			break;
+
 		case AST_BINARY_EXPRESSION:
-			{
-				free_binary_expression(ast->as.binary_expression);
-				break;
-			}
-		case AST_KEYWORD:
-			{
-				break;
-			}
+			free_binary_expression(ast->as.binary_expression);
+			break;
+
+		case AST_UNARY_EXPRESSION:
+			free_unary_expression(ast->as.unary_expression);
+			break;
+
 		case AST_PRIMARY:
-			{
-				free_primary(ast->as.primary);
-				break;
-			}
+			free_primary(ast->as.primary);
+			break;
+
 		case AST_ERROR:
-			{
-				break;
-			}
-		default:
-			{
-				break;
-			}
+			break;
 
 	}
 
@@ -87,11 +104,8 @@ void free_function_list(function_list_t function_list){
 
 void free_function(function_t function){
 
-	function_prototype_t function_prototype = function.function_prototype;
-	free_function_prototype(function_prototype);
-
-	statement_list_t statement_list = function.statement_list;
-	free_statement_list(statement_list);
+	free_function_prototype(function.function_prototype);
+	free_block(function.body);
 
 }
 
@@ -103,15 +117,23 @@ void free_function_prototype(function_prototype_t function_prototype){
 }
 
 
-void free_statement_list(statement_list_t statement_list){
+void free_block(block_t block){
 	
-	for(int i = 0; i < statement_list.vector_tree.size; i++){
+	for(int i = 0; i < block.statements.size; i++){
 
-		free_ast_child(statement_list.vector_tree.children[i]);
+		free_ast_child(block.statements.children[i]);
 
 	}
 
-	free(statement_list.vector_tree.children);
+	free(block.statements.children);
+
+}
+
+
+void free_declaration(declaration_t declaration){
+
+	free(declaration.name);
+	free_ast_child(declaration.initializer);
 
 }
 
@@ -119,21 +141,25 @@ void free_statement_list(statement_list_t statement_list){
 void free_if_statement(if_statement_t if_statement){
 
 	free_ast_child(if_statement.condition_node);
-
-	free_statement_list(if_statement.statement_list);
+	free_ast_child(if_statement.body);
 
 }
 
 
-void free_statement(statement_t statement){
-	
-	for(int i = 0; i < statement.vector_tree.size; i++){
+void free_while_statement(while_statement_t while_statement){
 
-		free_ast_child(statement.vector_tree.children[i]);
+	free_ast_child(while_statement.condition);
+	free_ast_child(while_statement.body);
 
-	}
+}
 
-	free(statement.vector_tree.children);
+
+void free_for_statement(for_statement_t for_statement){
+
+	free_ast_child(for_statement.init);
+	free_ast_child(for_statement.condition);
+	free_ast_child(for_statement.increment);
+	free_ast_child(for_statement.body);
 
 }
 
@@ -142,6 +168,13 @@ void free_binary_expression(binary_expression_t binary_expression){
 
 	free_ast_child(binary_expression.left);
 	free_ast_child(binary_expression.right);
+
+}
+
+
+void free_unary_expression(unary_expression_t unary_expression){
+
+	free_ast_child(unary_expression.operand);
 
 }
 
@@ -157,8 +190,6 @@ void free_primary(primary_t primary){
 			free_variable(primary.as.variable);
 			break;
 		case PRIMARY_LITERAL:
-			break;
-		default:
 			break;
 
 	}

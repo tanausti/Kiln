@@ -6,8 +6,25 @@
 #include "../parser/ast.h"
 #include "../parser/validate_ast.h"
 #include "../parser/free_ast.h"
+#include "../parser/print_ast.h"
 
 int main(int argc, char* argv[]){
+
+	//--dump-ast prints the parsed tree to stdout; remove it so the rest sees only file names
+	bool dump_ast = false;
+
+	for(int i = 1; i < argc; i++){
+
+		if(strcmp(argv[i], "--dump-ast") == 0){
+
+			dump_ast = true;
+			memmove(&argv[i], &argv[i + 1], (argc - i) * sizeof(char*));
+			argc--;
+			i--;
+
+		}
+
+	}
 
 	if(argc == 0){
 
@@ -53,6 +70,12 @@ int main(int argc, char* argv[]){
 	FILE* input = fopen(argv[1], "r");
 
 	ast_node_t ast = build_ast(input);
+
+	if(dump_ast){
+
+		print_ast(stdout, ast);
+
+	}
 	
 	if(validate_ast(ast)){
 

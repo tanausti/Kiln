@@ -174,8 +174,7 @@ void function_to_llvm(function_t function, LLVMValueRef llvm_function, llvm_cont
 	LLVMPositionBuilderAtEnd(llvm_context->builder, llvm_function_entry);
 
 
-	statement_list_t statement_list = function.statement_list;
-	statement_list_to_llvm(statement_list, llvm_context);
+	block_to_llvm(function.body, llvm_context);
 
 	finish_function(llvm_context);
 
@@ -250,9 +249,9 @@ bool current_block_is_terminated(llvm_context_t* llvm_context){
 }
 
 
-void statement_list_to_llvm(statement_list_t statement_list, llvm_context_t* llvm_context){
+void block_to_llvm(block_t block, llvm_context_t* llvm_context){
 
-	for(int i = 0; i < statement_list.vector_tree.size; i++){
+	for(int i = 0; i < block.statements.size; i++){
 
 		//code after a return goes in a new block that nothing branches to,
 		//because no instruction may follow a terminator in the same block
@@ -263,20 +262,87 @@ void statement_list_to_llvm(statement_list_t statement_list, llvm_context_t* llv
 
 		}
 
-		ast_node_t child_node = *(statement_list.vector_tree.children[i]);
+		statement_to_llvm(block.statements.children[i], llvm_context);
 
-		if(child_node.type == AST_IF_STATEMENT){
+	}
 
-			if_statement_t if_statement = child_node.as.if_statement;
-			if_statement_to_llvm(if_statement, llvm_context);
+}
 
-		}
-		else if(child_node.type == AST_STATEMENT){
 
-			statement_t statement = child_node.as.statement;
-			statement_to_llvm(statement, llvm_context);
+//one case per statement kind; validate_ast has already rejected anything unsupported
+void statement_to_llvm(ast_node_t* statement_node, llvm_context_t* llvm_context){
 
-		}
+	switch(statement_node->type){
+
+		case AST_RETURN:
+			return_to_llvm(statement_node->as.return_statement, llvm_context);
+			return;
+
+		case AST_DECLARATION:
+			declaration_to_llvm(statement_node->as.declaration, llvm_context);
+			return;
+
+		case AST_EXPR_STMT:
+			//the value is discarded
+			expression_to_llvm(statement_node->as.expr_stmt.expression, llvm_context);
+			return;
+
+		case AST_BLOCK:
+			block_to_llvm(statement_node->as.block, llvm_context);
+			return;
+
+		case AST_IF_STATEMENT:
+			if_statement_to_llvm(statement_node->as.if_statement, llvm_context);
+			return;
+
+		case AST_WHILE:
+			while_to_llvm(statement_node->as.while_statement, llvm_context);
+			return;
+
+		case AST_FOR:
+			for_to_llvm(statement_node->as.for_statement, llvm_context);
+			return;
+
+		default:
+			break;
+
+	}
+
+	fprintf(stderr, "Internal error: Unexpected node type in statement: %d\n", statement_node->type);
+	exit(EXIT_FAILURE);
+
+}
+
+
+void return_to_llvm(return_statement_t return_statement, llvm_context_t* llvm_context){
+
+	LLVMValueRef llvm_return_val = expression_to_llvm(return_statement.expression, llvm_context);
+	LLVMBuildRet(llvm_context->builder, llvm_return_val);
+
+}
+
+
+void declaration_to_llvm(declaration_t declaration, llvm_context_t* llvm_context){
+
+	char* var_name = strdup(declaration.name);
+
+	LLVMValueRef llvm_var_ptr = NULL;
+
+	switch(declaration.primitive_type){
+
+		case PRIMITIVE_INT:
+		default:
+			llvm_var_ptr = LLVMBuildAlloca(llvm_context->builder, llvm_context->int_type, var_name);
+			break;
+
+	}
+
+	append_var_ptr_ll_node(llvm_var_ptr, var_name, llvm_context);
+
+	if(declaration.initializer != NULL){
+
+		LLVMValueRef llvm_value = expression_to_llvm(declaration.initializer, llvm_context);
+		LLVMBuildStore(llvm_context->builder, llvm_value, llvm_var_ptr);
 
 	}
 
@@ -285,8 +351,7 @@ void statement_list_to_llvm(statement_list_t statement_list, llvm_context_t* llv
 
 void if_statement_to_llvm(if_statement_t if_statement, llvm_context_t* llvm_context){
 
-	ast_node_t* condition_node = if_statement.condition_node;
-	LLVMValueRef llvm_condition_value_i1 = condition_node_to_llvm(*condition_node, llvm_context);
+	LLVMValueRef llvm_condition_value_i1 = condition_node_to_llvm(if_statement.condition_node, llvm_context);
 
 
 	LLVMValueRef llvm_function = llvm_context->current_function;
@@ -297,9 +362,8 @@ void if_statement_to_llvm(if_statement_t if_statement, llvm_context_t* llvm_cont
 	LLVMBuildCondBr(llvm_context->builder, llvm_condition_value_i1, llvm_then_block, llvm_end_block);
 
 	//emit into then block
-	statement_list_t then_statement_list = if_statement.statement_list;
 	LLVMPositionBuilderAtEnd(llvm_context->builder, llvm_then_block);
-	statement_list_to_llvm(then_statement_list, llvm_context);
+	statement_to_llvm(if_statement.body, llvm_context);
 
 	//the body may have ended in a different block (a nested if), so branch from
 	//wherever the builder is now, unless that block already ends in a return
@@ -315,106 +379,36 @@ void if_statement_to_llvm(if_statement_t if_statement, llvm_context_t* llvm_cont
 }
 
 
-LLVMValueRef condition_node_to_llvm(ast_node_t condition_node, llvm_context_t* llvm_context){
+//stub: the parser rejects while loops for now
+void while_to_llvm(while_statement_t while_statement, llvm_context_t* llvm_context){
 
-	LLVMValueRef llvm_condition_value_i32 = expression_to_llvm(&condition_node, llvm_context);
+	(void)while_statement;
+	(void)llvm_context;
+
+	fprintf(stderr, "Internal error: while loops are not supported yet\n");
+	exit(EXIT_FAILURE);
+
+}
+
+
+//stub: the parser rejects for loops for now
+void for_to_llvm(for_statement_t for_statement, llvm_context_t* llvm_context){
+
+	(void)for_statement;
+	(void)llvm_context;
+
+	fprintf(stderr, "Internal error: for loops are not supported yet\n");
+	exit(EXIT_FAILURE);
+
+}
+
+
+LLVMValueRef condition_node_to_llvm(ast_node_t* condition_node, llvm_context_t* llvm_context){
+
+	LLVMValueRef llvm_condition_value_i32 = expression_to_llvm(condition_node, llvm_context);
 	LLVMValueRef llvm_zero = LLVMConstInt(llvm_context->int_type, 0, 0);
 
 	return LLVMBuildICmp(llvm_context->builder, LLVMIntNE, llvm_condition_value_i32, llvm_zero, "boolean");
-
-}
-
-
-void statement_to_llvm(statement_t statement, llvm_context_t* llvm_context){
-
-	ast_node_t* first_child_node = statement.vector_tree.children[0];
-
-	if(first_child_node->type == AST_KEYWORD){
-
-		ast_node_t second_child_node = *statement.vector_tree.children[1];
-		keyword_to_llvm(first_child_node->as.keyword, second_child_node, llvm_context);
-
-	}
-	else{
-
-		//expression statement: the value is discarded
-		expression_to_llvm(first_child_node, llvm_context);
-
-	}
-
-}
-
-
-//keyword_to_llvm also emits the second child node of statement to llvm
-void keyword_to_llvm(keyword_t keyword, ast_node_t second_child_node, llvm_context_t* llvm_context){
-
-	if(keyword == KEYW_INT){
-
-		variable_declaration_to_llvm(second_child_node, llvm_context);
-
-		//int x = <expr>; the assignment stores the initial value
-		if(second_child_node.type == AST_BINARY_EXPRESSION){
-
-			expression_to_llvm(&second_child_node, llvm_context);
-
-		}
-
-	}
-	else if(keyword == KEYW_RETURN){
-
-		LLVMValueRef llvm_return_val = expression_to_llvm(&second_child_node, llvm_context);
-		LLVMBuildRet(llvm_context->builder, llvm_return_val);
-
-	}
-	else{
-
-		fprintf(stderr, "Internal error: Unexpected keyword in statement: %d\n", keyword);
-		exit(EXIT_FAILURE);
-
-	}
-
-}
-
-
-LLVMValueRef variable_declaration_to_llvm(ast_node_t second_child_node, llvm_context_t* llvm_context){
-
-	ast_node_t* variable_node = NULL;
-
-	if(second_child_node.type == AST_PRIMARY){
-
-		variable_node = &second_child_node;
-
-	}
-	else if(second_child_node.type == AST_BINARY_EXPRESSION && second_child_node.as.binary_expression.operator == '='){
-
-		variable_node = second_child_node.as.binary_expression.left;
-
-	}
-
-	if(variable_node == NULL || variable_node->type != AST_PRIMARY || variable_node->as.primary.type != PRIMARY_VARIABLE){
-
-		fprintf(stderr, "Internal error: Declaration does not name a variable\n");
-		exit(EXIT_FAILURE);
-
-	}
-
-	variable_t variable = variable_node->as.primary.as.variable;
-	char* var_name = strdup(variable.name);
-
-
-	LLVMValueRef llvm_var_ptr = NULL;
-
-	switch(variable.primitive_type){
-
-		case PRIMITIVE_INT:
-		default:
-			llvm_var_ptr = LLVMBuildAlloca(llvm_context->builder, llvm_context->int_type, var_name);
-			break;
-
-	}
-
-	append_var_ptr_ll_node(llvm_var_ptr, var_name, llvm_context);
-	return llvm_var_ptr;
 
 }
 
@@ -468,14 +462,19 @@ LLVMValueRef var_ptr_from_name(char* desired_name, llvm_context_t* llvm_context)
 
 LLVMValueRef expression_to_llvm(ast_node_t* expression_node, llvm_context_t* llvm_context){
 
-	if(expression_node->type == AST_PRIMARY){
+	switch(expression_node->type){
 
-		return primary_to_llvm(expression_node->as.primary, llvm_context);
+		case AST_PRIMARY:
+			return primary_to_llvm(expression_node->as.primary, llvm_context);
 
-	}
-	else if(expression_node->type == AST_BINARY_EXPRESSION){
+		case AST_BINARY_EXPRESSION:
+			return binary_expression_to_llvm(expression_node->as.binary_expression, llvm_context);
 
-		return binary_expression_to_llvm(expression_node->as.binary_expression, llvm_context);
+		case AST_UNARY_EXPRESSION:
+			return unary_expression_to_llvm(expression_node->as.unary_expression, llvm_context);
+
+		default:
+			break;
 
 	}
 
@@ -542,39 +541,142 @@ LLVMValueRef function_from_name(char* desired_name, llvm_context_t* llvm_context
 }
 
 
+//One case per operator, each on its own lines so a feature can replace its
+//case without touching its neighbours. A case that breaks is not built yet:
+//the parser rejects that operator, so reaching it here is an internal error.
 LLVMValueRef binary_expression_to_llvm(binary_expression_t binary_expression, llvm_context_t* llvm_context){
 
-	if(binary_expression.operator == '='){
+	//assignment and the logical operators don't always evaluate both sides
+	switch(binary_expression.op){
 
-		//the left side is the variable being assigned: only its address is needed,
-		//so it is not evaluated (that would emit a dead load)
-		ast_node_t* left_node = binary_expression.left;
+		case BINOP_ASSIGN:
+			return assignment_to_llvm(binary_expression, llvm_context);
 
-		if(left_node->type != AST_PRIMARY || left_node->as.primary.type != PRIMARY_VARIABLE){
+		case BINOP_LOGICAL_AND:
+		case BINOP_LOGICAL_OR:
+			return logical_expression_to_llvm(binary_expression, llvm_context);
 
-			fprintf(stderr, "Internal error: Left side of assignment is not a variable\n");
-			exit(EXIT_FAILURE);
-
-		}
-
-		LLVMValueRef llvm_value = expression_to_llvm(binary_expression.right, llvm_context);
-		LLVMValueRef llvm_var_ptr = var_ptr_from_name(left_node->as.primary.as.variable.name, llvm_context);
-		LLVMBuildStore(llvm_context->builder, llvm_value, llvm_var_ptr);
-
-		//an assignment's value is the value assigned, so a = b = 1 works
-		return llvm_value;
-
-	}
-	else if(binary_expression.operator == '+'){
-
-		LLVMValueRef llvm_left_value = expression_to_llvm(binary_expression.left, llvm_context);
-		LLVMValueRef llvm_right_value = expression_to_llvm(binary_expression.right, llvm_context);
-
-		return LLVMBuildAdd(llvm_context->builder, llvm_left_value, llvm_right_value, "sum");
+		default:
+			break;
 
 	}
 
-	fprintf(stderr, "Internal error: Unexpected binary operator: %c\n", binary_expression.operator);
+	LLVMValueRef llvm_left_value = expression_to_llvm(binary_expression.left, llvm_context);
+	LLVMValueRef llvm_right_value = expression_to_llvm(binary_expression.right, llvm_context);
+	LLVMBuilderRef builder = llvm_context->builder;
+
+	switch(binary_expression.op){
+
+		case BINOP_ADD:
+			return LLVMBuildAdd(builder, llvm_left_value, llvm_right_value, "sum");
+
+		case BINOP_SUB:
+			break;
+
+		case BINOP_MUL:
+			break;
+
+		case BINOP_DIV:
+			break;
+
+		case BINOP_MOD:
+			break;
+
+		case BINOP_EQ:
+			break;
+
+		case BINOP_NE:
+			break;
+
+		case BINOP_LT:
+			break;
+
+		case BINOP_LE:
+			break;
+
+		case BINOP_GT:
+			break;
+
+		case BINOP_GE:
+			break;
+
+		case BINOP_ASSIGN:
+		case BINOP_LOGICAL_AND:
+		case BINOP_LOGICAL_OR:
+			break;
+
+	}
+
+	fprintf(stderr, "Internal error: binary operator %d is not supported yet\n", binary_expression.op);
+	exit(EXIT_FAILURE);
+
+}
+
+
+LLVMValueRef assignment_to_llvm(binary_expression_t binary_expression, llvm_context_t* llvm_context){
+
+	//the left side is the variable being assigned: only its address is needed,
+	//so it is not evaluated (that would emit a dead load)
+	ast_node_t* left_node = binary_expression.left;
+
+	if(left_node->type != AST_PRIMARY || left_node->as.primary.type != PRIMARY_VARIABLE){
+
+		fprintf(stderr, "Internal error: Left side of assignment is not a variable\n");
+		exit(EXIT_FAILURE);
+
+	}
+
+	LLVMValueRef llvm_value = expression_to_llvm(binary_expression.right, llvm_context);
+	LLVMValueRef llvm_var_ptr = var_ptr_from_name(left_node->as.primary.as.variable.name, llvm_context);
+	LLVMBuildStore(llvm_context->builder, llvm_value, llvm_var_ptr);
+
+	//an assignment's value is the value assigned, so a = b = 1 works
+	return llvm_value;
+
+}
+
+
+//&& and ||, which skip the right side when the left side decides the result
+LLVMValueRef logical_expression_to_llvm(binary_expression_t binary_expression, llvm_context_t* llvm_context){
+
+	(void)llvm_context;
+
+	switch(binary_expression.op){
+
+		case BINOP_LOGICAL_AND:
+			break;
+
+		case BINOP_LOGICAL_OR:
+			break;
+
+		default:
+			break;
+
+	}
+
+	fprintf(stderr, "Internal error: logical operator %d is not supported yet\n", binary_expression.op);
+	exit(EXIT_FAILURE);
+
+}
+
+
+LLVMValueRef unary_expression_to_llvm(unary_expression_t unary_expression, llvm_context_t* llvm_context){
+
+	LLVMValueRef llvm_operand = expression_to_llvm(unary_expression.operand, llvm_context);
+
+	(void)llvm_operand;
+
+	switch(unary_expression.op){
+
+		case UNOP_NEGATE:
+			break;
+
+		case UNOP_NOT:
+			break;
+
+	}
+
+	fprintf(stderr, "Internal error: unary operator %d is not supported yet\n", unary_expression.op);
 	exit(EXIT_FAILURE);
 
 }

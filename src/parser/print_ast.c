@@ -1,372 +1,231 @@
-#include <string.h>
 #include <stdio.h>
 #include "ast.h"
 #include "print_ast.h"
 
 
+static void indent(FILE* out, int indent_level);
+static void print_line(FILE* out, int indent_level, const char* text);
+static void print_block(FILE* out, block_t block, int indent_level);
+static void print_optional(FILE* out, const char* label, ast_node_t* node, int indent_level);
+static const char* binary_op_name(binary_op_t op);
+static const char* unary_op_name(unary_op_t op);
 
 
 void print_ast(FILE* out, ast_node_t ast){
 
-	int indent_level = 0;
-
-	print_ast_child(out, ast, indent_level);
-
+	print_ast_child(out, &ast, 0);
 
 }
 
 
-void print_ast_child(FILE* out, ast_node_t ast, int indent_level){
+void print_ast_child(FILE* out, ast_node_t* ast, int indent_level){
 
+	int child = indent_level + 1;
 
+	indent(out, indent_level);
 
-	switch(ast.type){
+	switch(ast->type){
+
+		case AST_ERROR:
+			fprintf(out, "error\n");
+			break;
 
 		case AST_PROGRAM:
 			{
-				print_program_node(out, ast.as.program, indent_level);
+				fprintf(out, "program\n");
+
+				vector_tree_t functions = ast->as.program.function_list.vector_tree;
+
+				for(int i = 0; i < functions.size; i++){
+
+					print_ast_child(out, functions.children[i], child);
+
+				}
+
 				break;
 			}
+
+		case AST_FUNCTION_LIST:
+			fprintf(out, "function_list\n");
+			break;
+
 		case AST_FUNCTION:
 			{
-				print_function_node(out, ast.as.function, indent_level);	
+				function_prototype_t prototype = ast->as.function.function_prototype;
+
+				fprintf(out, "function int %s()\n", prototype.function_name);
+				print_block(out, ast->as.function.body, child);
 				break;
 			}
+
+		case AST_RETURN:
+			fprintf(out, "return\n");
+			print_ast_child(out, ast->as.return_statement.expression, child);
+			break;
+
+		case AST_DECLARATION:
+			fprintf(out, "declaration int %s\n", ast->as.declaration.name);
+			print_optional(out, "initializer", ast->as.declaration.initializer, child);
+			break;
+
+		case AST_EXPR_STMT:
+			fprintf(out, "expr_stmt\n");
+			print_ast_child(out, ast->as.expr_stmt.expression, child);
+			break;
+
+		case AST_BLOCK:
+			fprintf(out, "block\n");
+
+			for(int i = 0; i < ast->as.block.statements.size; i++){
+
+				print_ast_child(out, ast->as.block.statements.children[i], child);
+
+			}
+
+			break;
 
 		case AST_IF_STATEMENT:
-			{
-				print_if_statement_node(out, ast.as.if_statement, indent_level);	
-				break;
-			}
-		case AST_STATEMENT:
-			{
-				print_statement_node(out, ast.as.statement, indent_level);
-				break;
-			}
+			fprintf(out, "if\n");
+			print_optional(out, "condition", ast->as.if_statement.condition_node, child);
+			print_optional(out, "body", ast->as.if_statement.body, child);
+			break;
+
+		case AST_WHILE:
+			fprintf(out, "while\n");
+			print_optional(out, "condition", ast->as.while_statement.condition, child);
+			print_optional(out, "body", ast->as.while_statement.body, child);
+			break;
+
+		case AST_FOR:
+			fprintf(out, "for\n");
+			print_optional(out, "init", ast->as.for_statement.init, child);
+			print_optional(out, "condition", ast->as.for_statement.condition, child);
+			print_optional(out, "increment", ast->as.for_statement.increment, child);
+			print_optional(out, "body", ast->as.for_statement.body, child);
+			break;
+
 		case AST_BINARY_EXPRESSION:
-			{
-				print_binary_expression_node(out, ast.as.binary_expression, indent_level);
-				break;
-			}
-		case AST_KEYWORD:
-			{
-				print_keyword_node(out, ast.as.keyword, indent_level);
-				break;
-			}
+			fprintf(out, "binary %s\n", binary_op_name(ast->as.binary_expression.op));
+			print_ast_child(out, ast->as.binary_expression.left, child);
+			print_ast_child(out, ast->as.binary_expression.right, child);
+			break;
+
+		case AST_UNARY_EXPRESSION:
+			fprintf(out, "unary %s\n", unary_op_name(ast->as.unary_expression.op));
+			print_ast_child(out, ast->as.unary_expression.operand, child);
+			break;
+
 		case AST_PRIMARY:
 			{
-				print_primary_node(out, ast.as.primary, indent_level);
-				break;
-			}
-		case AST_ERROR:
-			{
-				indent(out, indent_level);
-				fprintf(out, "-error_node\n");
-				break;
-			}
-		default:
-			{
-				fprintf(out, "-invalid_node\n");
+				primary_t primary = ast->as.primary;
+
+				switch(primary.type){
+
+					case PRIMARY_LITERAL:
+						fprintf(out, "literal %d\n", primary.as.literal.as.integer);
+						break;
+					case PRIMARY_VARIABLE:
+						fprintf(out, "variable %s\n", primary.as.variable.name);
+						break;
+					case PRIMARY_FUNC_CALL:
+						fprintf(out, "call %s()\n", primary.as.func_call.callee);
+						break;
+
+				}
+
 				break;
 			}
 
 	}
 
-
-
 }
 
 
+static void indent(FILE* out, int indent_level){
 
-void indent(FILE* out, int indent_level){
-
-
-	
 	for(int i = 0; i < indent_level; i++){
 
-
-		fprintf(out, "\t");
-
-
-	}
-	
-	
-
-}
-
-
-
-void print_program_node(FILE* out, program_t program, int indent_level){
-
-	indent(out, indent_level);
-	fprintf(out, "-program\n");
-
-	print_function_list(out, program.function_list, indent_level + 1);
-
-
-}
-
-void print_function_list(FILE* out, function_list_t function_list, int indent_level){
-
-	indent(out, indent_level);
-	fprintf(out, "+function_list\n");
-
-	for(int i = 0; i < function_list.vector_tree.size; i++){
-		print_ast_child(out, *function_list.vector_tree.children[i], indent_level + 1);
-	}
-
-
-}
-
-
-void print_function_node(FILE* out, function_t function, int indent_level){
-
-	indent(out, indent_level);
-	fprintf(out, "-function\n");
-
-	function_prototype_t function_prototype = function.function_prototype;
-	print_function_prototype(out, function_prototype, indent_level + 1);
-
-	statement_list_t statement_list = function.statement_list;
-	print_statement_list(out, statement_list, indent_level + 1);
-
-
-}
-
-
-void print_function_prototype(FILE* out, function_prototype_t function_prototype, int indent_level){
-
-	indent(out, indent_level);
-	fprintf(out, "+function_prototype\n");
-
-
-	print_primitive_type(out, function_prototype.primitive_type, indent_level + 1);
-
-	indent(out, indent_level + 1);
-	fprintf(out, "+function_name: %s\n", function_prototype.function_name);
-
-
-}
-
-
-
-void print_statement_list(FILE* out, statement_list_t statement_list, int indent_level){
-	
-	indent(out, indent_level);
-
-	fprintf(out, "+statement_list\n");
-
-	for(int i = 0; i < statement_list.vector_tree.size; i++){
-
-		print_ast_child(out, *statement_list.vector_tree.children[i], indent_level + 1);
+		fprintf(out, "  ");
 
 	}
 
+}
+
+
+static void print_line(FILE* out, int indent_level, const char* text){
+
+	indent(out, indent_level);
+	fprintf(out, "%s\n", text);
 
 }
 
 
+static void print_block(FILE* out, block_t block, int indent_level){
 
-void print_if_statement_node(FILE* out, if_statement_t if_statement, int indent_level){
+	print_line(out, indent_level, "block");
 
-	indent(out, indent_level);
+	for(int i = 0; i < block.statements.size; i++){
 
-	fprintf(out, "-if_statement\n");
-
-
-	indent(out, indent_level + 1);
-	fprintf(out, "+condition\n");
-	print_ast_child(out, *(if_statement.condition_node), indent_level + 2);
-
-	indent(out, indent_level + 1);
-	fprintf(out, "+body\n");
-	print_statement_list(out, if_statement.statement_list, indent_level + 2);
-
-
-}
-
-
-
-void print_statement_node(FILE* out, statement_t statement, int indent_level){
-
-	indent(out, indent_level);
-
-	fprintf(out, "-statement\n");
-
-	for(int i = 0; i < statement.vector_tree.size; i++){
-		print_ast_child(out, *statement.vector_tree.children[i], indent_level + 1);
-	}
-
-
-
-}
-
-
-
-void print_keyword_node(FILE* out, keyword_t keyword, int indent_level){
-
-	indent(out, indent_level);
-	fprintf(out, "-keyword: ");
-
-
-	switch(keyword){
-
-		case KEYW_RETURN:
-			fprintf(out, "return\n");
-			break;
-		case KEYW_INT:
-			fprintf(out, "int\n");
-			break;
-		default:
-			fprintf(out, "invalid keyword enum. Enum value: %d\n", keyword);
-			break;
+		print_ast_child(out, block.statements.children[i], indent_level + 1);
 
 	}
 
-
-
 }
 
 
-
-
-
-
-void print_binary_expression_node(FILE* out, binary_expression_t binary_expression, int indent_level){
+//prints "label:" and the node under it, or "label: (none)"
+static void print_optional(FILE* out, const char* label, ast_node_t* node, int indent_level){
 
 	indent(out, indent_level);
-	fprintf(out, "-binary_expression\n");
 
-	print_primitive_type(out, binary_expression.primitive_type, indent_level + 1);
+	if(node == NULL){
 
-	indent(out, indent_level + 1);
-	fprintf(out, "+operator: %c\n", binary_expression.operator);
-
-	print_ast_child(out, *binary_expression.left, indent_level + 1);
-	print_ast_child(out, *binary_expression.right, indent_level + 1);
-
-
-}
-
-
-
-
-
-void print_primary_node(FILE* out, primary_t primary, int indent_level){
-
-	indent(out, indent_level);
-	fprintf(out, "-primary\n");
-
-
-	switch(primary.type){
-
-		case PRIMARY_LITERAL:
-			{
-				print_literal(out, primary.as.literal, indent_level + 1);
-				break;
-			}
-		case PRIMARY_FUNC_CALL:
-			{
-				print_func_call(out, primary.as.func_call, indent_level + 1);
-				break;
-			}
-		case PRIMARY_VARIABLE:
-			{
-				print_variable(out, primary.as.variable, indent_level + 1);
-				break;
-
-			}
-		default:
-			{
-				fprintf(out, "Invalid primary type enum. Enum value: %d\n", primary.type);
-				break;
-
-			}
+		fprintf(out, "%s: (none)\n", label);
+		return;
 
 	}
 
-
-
-
-}
-
-
-
-
-void print_literal(FILE* out, literal_t literal, int indent_level){
-
-	indent(out, indent_level);
-	fprintf(out, "+literal\n");
-
-	print_primitive_type(out, literal.primitive_type, indent_level + 1);
-
-	indent(out, indent_level + 1);
-	fprintf(out, "+integer: %d\n", literal.as.integer);
-
+	fprintf(out, "%s:\n", label);
+	print_ast_child(out, node, indent_level + 1);
 
 }
 
 
+static const char* binary_op_name(binary_op_t op){
 
+	switch(op){
 
-void print_func_call(FILE* out, func_call_t func_call, int indent_level){
-
-	indent(out, indent_level);
-	fprintf(out, "+func_call\n");
-
-
-	print_primitive_type(out, func_call.primitive_type, indent_level + 1);
-
-	indent(out, indent_level + 1);
-	fprintf(out, "+callee: %s\n", func_call.callee);
-
-}
-
-
-
-void print_variable(FILE* out, variable_t variable, int indent_level){
-
-
-
-	indent(out, indent_level);
-
-	fprintf(out, "+variable\n");
-
-	print_primitive_type(out, variable.primitive_type, indent_level + 1);
-	
-	indent(out, indent_level + 1);
-	fprintf(out, "+variable name: %s\n", variable.name);
-
-
-
-
-
-}
-
-
-
-void print_primitive_type(FILE* out, primitive_type_t primitive_type, int indent_level){
-
-	indent(out, indent_level);
-
-
-	switch(primitive_type){
-
-		case PRIMITIVE_INT:
-			fprintf(out, "+primitive_type: int\n");
-			break;
-		default:
-			fprintf(out, "invalid primitive type enum. Enum value: %d\n", primitive_type);
-			break;
-
+		case BINOP_ASSIGN:		return "=";
+		case BINOP_ADD:			return "+";
+		case BINOP_SUB:			return "-";
+		case BINOP_MUL:			return "*";
+		case BINOP_DIV:			return "/";
+		case BINOP_MOD:			return "%";
+		case BINOP_EQ:			return "==";
+		case BINOP_NE:			return "!=";
+		case BINOP_LT:			return "<";
+		case BINOP_LE:			return "<=";
+		case BINOP_GT:			return ">";
+		case BINOP_GE:			return ">=";
+		case BINOP_LOGICAL_AND:		return "&&";
+		case BINOP_LOGICAL_OR:		return "||";
 
 	}
 
+	return "?";
+
+}
 
 
+static const char* unary_op_name(unary_op_t op){
 
+	switch(op){
 
+		case UNOP_NEGATE:	return "-";
+		case UNOP_NOT:		return "!";
 
+	}
 
+	return "?";
 
 }
