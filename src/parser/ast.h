@@ -75,7 +75,7 @@ factor
     -> unary ( ( "*" | "/" | "%" ) unary )*                       (not yet)
 
 unary
-    -> ( "-" | "!" ) unary                                        (not yet)
+    -> ( "-" | "!" ) unary
      | primary
 
 primary
@@ -83,7 +83,7 @@ primary
      | IDENTIFIER
      | IDENTIFIER "(" ")"
      | IDENTIFIER "(" expression ( "," expression )* ")"          (not yet)
-     | "(" expression ")"                                         (not yet)
+     | "(" expression ")"
 
 Comments ("//" and block comments) are skipped by the lexer.
 
