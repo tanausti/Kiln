@@ -128,7 +128,7 @@ token_t next_token(FILE *cF, pos_t* lc){
 	err_string[0] = c;
 	err_string[1] = '\0';
 	
-	fprintf(stderr, "Error (%d, %d): Invalid token: %s\n", line, column, err_string);
+	fprintf(stderr, "Error (%d, %d): invalid character '%s'.\n", line, column, err_string);
 	return (token_t){TOK_ERROR, err_string, line, column};
 
 
@@ -203,7 +203,7 @@ static token_type_t skip_whitespace_and_comments(FILE* cF, pos_t* lc, token_t* t
 
 			if(!closed){
 
-				fprintf(stderr, "Error (%d, %d): Unterminated comment.\n", start.line, start.column);
+				fprintf(stderr, "Error (%d, %d): unterminated comment (no closing '*/').\n", start.line, start.column);
 				*token = make_token(TOK_ERROR, "/*", start.line, start.column);
 				return TOK_ERROR;
 
@@ -300,7 +300,7 @@ token_t create_constant_token(FILE *cF, char c, pos_t* lc, pos_t start){
 
 	if(exceeded){
 
-		fprintf(stderr, "Error (%d, %d): Constant exceeded maximum length. \n", line, start_column);
+		fprintf(stderr, "Error (%d, %d): integer literal is longer than %d digits.\n", line, start_column, MAX_CONSTANT_LENGTH);
 		return (token_t){TOK_ERROR, strdup(constant), line, start_column};
 	}
 
@@ -345,7 +345,7 @@ token_t create_keyword_or_identifier_token(FILE *cF, char c, pos_t* lc, pos_t st
 
 	if(exceeded){
 
-		fprintf(stderr, "Error (%d, %d): Identifier exceeded maximum length. \n", line, start_column);
+		fprintf(stderr, "Error (%d, %d): identifier is longer than %d characters.\n", line, start_column, MAX_IDENTIFIER_LENGTH);
 		return (token_t){TOK_ERROR, strdup(word), line, start_column};
 
 	}
