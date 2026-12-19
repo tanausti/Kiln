@@ -32,9 +32,13 @@ static ast_node_t parse_block_node(parser_t* parser);
 static ast_node_t parse_block_statement(parser_t* parser);
 static ast_node_t parse_empty_statement(parser_t* parser);
 static ast_node_t parse_stray_else(parser_t* parser);
-static void expect_semicolon(parser_t* parser);
+static void expect_semicolon(parser_t* parser, const char* statement_kind);
 static void skip_to_closing_paren(parser_t* parser);
 static void skip_to_next_function(parser_t* parser);
+static bool at_function_start(parser_t* parser);
+static void skip_lexer_error(parser_t* parser);
+static void recovered(parser_t* parser);
+static void describe_token(token_t* token, char* buffer, size_t size);
 static void set_position(ast_node_t* node, token_t* token);
 static ast_node_t* box(ast_node_t node);
 static void free_token_stack(token_stack_node_t* curr);
@@ -45,7 +49,7 @@ ast_node_t build_ast(FILE* cF){
 
 	pos_t lc = {1,1};
 
-	parser_t parser = {token_stack(cF, &lc), 0};
+	parser_t parser = {token_stack(cF, &lc), 0, false, 0, 0};
 
 	//the lexer has already reported its own errors, but they still make the program invalid
 	for(token_stack_node_t* node = parser.curr; node != NULL; node = node->next){
@@ -97,6 +101,8 @@ function_list_t parse_function_list(parser_t* parser){
 
 		ast_node_t function_node;
 
+		recovered(parser);
+
 		if(check_token(parser, TOK_INT_TYPE)){
 
 			function_node = parse_function_node(parser);
@@ -104,7 +110,7 @@ function_list_t parse_function_list(parser_t* parser){
 		}
 		else{
 
-			syntax_error(parser, "expected function definition.");
+			expected(parser, "a function definition");
 			skip_to_next_function(parser);
 			function_node = init_error_node();
 
@@ -168,7 +174,7 @@ function_prototype_t parse_function_prototype(parser_t* parser){
 	char* function_name;
 	bool has_type = check_token(parser, TOK_INT_TYPE);
 
-	consume_token(parser, TOK_INT_TYPE, "function header must include type.");
+	consume_token(parser, TOK_INT_TYPE, "'int' before the function name");
 
 
 	if(has_type && check_token(parser, TOK_IDENTIFIER)){
@@ -184,22 +190,22 @@ function_prototype_t parse_function_prototype(parser_t* parser){
 	if(has_type && check_token(parser, TOK_ERROR)){
 
 		//the lexer has already reported this token (e.g. a name that is too long)
-		pop_token_node(&parser->curr);
+		skip_lexer_error(parser);
 
 	}
 	else if(has_type){
 
-		consume_token(parser, TOK_IDENTIFIER, "expected identifier.");
+		consume_token(parser, TOK_IDENTIFIER, "a function name after 'int'");
 
 	}
 	else if(check_token(parser, TOK_IDENTIFIER)){
 
-		pop_token_node(&parser->curr);
+		advance(parser);
 
 	}
 
 
-	consume_token(parser, TOK_LPARENTH, "expected token '('");
+	consume_token(parser, TOK_LPARENTH, "'(' after the function name");
 
 	vector_tree_t parameters = init_vector_tree();
 
@@ -209,7 +215,7 @@ function_prototype_t parse_function_prototype(parser_t* parser){
 
 	}
 
-	consume_token(parser, TOK_RPARENTH, "expected token ')'");
+	consume_token(parser, TOK_RPARENTH, "')' after the parameters");
 
 
 	function_prototype_t function_prototype = (function_prototype_t){function_type, function_name, parameters};
@@ -246,24 +252,24 @@ ast_node_t parse_parameter(parser_t* parser){
 
 	if(!check_token(parser, TOK_INT_TYPE)){
 
-		syntax_error(parser, "expected 'int' before parameter name.");
+		expected(parser, "a parameter ('int' and a name)");
 		return init_error_node();
 
 	}
 
-	pop_token_node(&parser->curr);
+	advance(parser);
 
 	if(check_token(parser, TOK_ERROR)){
 
 		//the lexer has already reported this token (e.g. a name that is too long)
-		pop_token_node(&parser->curr);
+		skip_lexer_error(parser);
 		return init_error_node();
 
 	}
 
 	if(!check_token(parser, TOK_IDENTIFIER)){
 
-		syntax_error(parser, "expected parameter name after 'int'.");
+		expected(parser, "a parameter name after 'int'");
 		return init_error_node();
 
 	}
@@ -272,7 +278,7 @@ ast_node_t parse_parameter(parser_t* parser){
 	set_position(&parameter_node, current_token(parser));
 
 	char* name = strdup(current_token(parser)->string);
-	pop_token_node(&parser->curr);
+	advance(parser);
 
 	parameter_node.as.declaration = (declaration_t){PRIMITIVE_INT, name, NULL};
 
@@ -286,19 +292,32 @@ block_t parse_block(parser_t* parser){
 
 	block_t block = (block_t){init_vector_tree()};
 
-	consume_token(parser, TOK_LBRACE, "expected token '{'");
+	int open_line = current_token(parser)->line;
+	int open_column = current_token(parser)->column;
+
+	//only a function body can be missing its '{': other blocks start at one
+	if(!consume_token(parser, TOK_LBRACE, "'{' to start the function body")){
+
+		skip_to_next_function(parser);
+		return block;
+
+	}
 
 	while(true){
 
 		if(match_token(parser, 1, TOK_RBRACE)){
 
+			recovered(parser);
 			break;
 
 		}
 
-		if(check_token(parser, TOK_EOF)){
+		//functions can't nest, so a function here means this block is missing its '}'
+		if(check_token(parser, TOK_EOF) || at_function_start(parser)){
 
-			syntax_error(parser, "expected '}' before end of file.");
+			char what[64];
+			snprintf(what, sizeof(what), "'}' to close the '{' at (%d, %d)", open_line, open_column);
+			expected(parser, what);
 			break;
 
 		}
@@ -376,11 +395,11 @@ ast_node_t parse_return_statement(parser_t* parser){
 	ast_node_t return_node = init_node(AST_RETURN);
 	set_position(&return_node, current_token(parser));
 
-	consume_token(parser, TOK_RETURN, "expected 'return'.");
+	consume_token(parser, TOK_RETURN, "'return'");
 
 	return_node.as.return_statement.expression = box(parse_expression(parser));
 
-	expect_semicolon(parser);
+	expect_semicolon(parser, "the return statement");
 
 	return return_node;
 
@@ -390,19 +409,19 @@ ast_node_t parse_return_statement(parser_t* parser){
 //"int" IDENTIFIER ( "=" expression )? ";"
 ast_node_t parse_declaration(parser_t* parser){
 
-	consume_token(parser, TOK_INT_TYPE, "expected 'int'.");
+	consume_token(parser, TOK_INT_TYPE, "'int'");
 
 	if(!check_token(parser, TOK_IDENTIFIER)){
 
 		if(check_token(parser, TOK_ERROR)){
 
 			//the lexer has already reported this token (e.g. a name that is too long)
-			pop_token_node(&parser->curr);
+			skip_lexer_error(parser);
 
 		}
 		else{
 
-			syntax_error(parser, "expected a variable name after 'int'.");
+			expected(parser, "a variable name after 'int'");
 
 		}
 
@@ -415,7 +434,7 @@ ast_node_t parse_declaration(parser_t* parser){
 	set_position(&declaration_node, current_token(parser));
 
 	char* name = strdup(current_token(parser)->string);
-	pop_token_node(&parser->curr);
+	advance(parser);
 
 	ast_node_t* initializer = NULL;
 
@@ -435,7 +454,7 @@ ast_node_t parse_declaration(parser_t* parser){
 	}
 	else{
 
-		expect_semicolon(parser);
+		expect_semicolon(parser, "the declaration");
 
 	}
 
@@ -452,7 +471,7 @@ ast_node_t parse_expression_statement(parser_t* parser){
 
 	statement_node.as.expr_stmt.expression = box(parse_expression(parser));
 
-	expect_semicolon(parser);
+	expect_semicolon(parser, "the expression");
 
 	return statement_node;
 
@@ -465,12 +484,12 @@ ast_node_t parse_if_statement_node(parser_t* parser){
 	ast_node_t if_statement_node = init_node(AST_IF_STATEMENT);
 	set_position(&if_statement_node, current_token(parser));
 
-	consume_token(parser, TOK_IF, "expected 'if'.");
-	consume_token(parser, TOK_LPARENTH, "expected '(' after 'if'.");
+	consume_token(parser, TOK_IF, "'if'");
+	consume_token(parser, TOK_LPARENTH, "'(' after 'if'");
 
 	ast_node_t condition_node = parse_expression(parser);
 
-	consume_token(parser, TOK_RPARENTH, "expected ')' after the if condition.");
+	consume_token(parser, TOK_RPARENTH, "')' after the if condition");
 
 	ast_node_t body = parse_body(parser);
 
@@ -478,7 +497,7 @@ ast_node_t parse_if_statement_node(parser_t* parser){
 
 	if(check_token(parser, TOK_ELSE)){
 
-		consume_token(parser, TOK_ELSE, "expected 'else'.");
+		consume_token(parser, TOK_ELSE, "'else'");
 
 		//"else if" chains nest: the else branch is the next if statement
 		if(check_token(parser, TOK_IF)){
@@ -506,12 +525,12 @@ ast_node_t parse_while(parser_t* parser){
 	ast_node_t while_node = init_node(AST_WHILE);
 	set_position(&while_node, current_token(parser));
 
-	consume_token(parser, TOK_WHILE, "expected 'while'.");
-	consume_token(parser, TOK_LPARENTH, "expected '(' after 'while'.");
+	consume_token(parser, TOK_WHILE, "'while'");
+	consume_token(parser, TOK_LPARENTH, "'(' after 'while'");
 
 	ast_node_t condition = parse_expression(parser);
 
-	consume_token(parser, TOK_RPARENTH, "expected ')' after the while condition.");
+	consume_token(parser, TOK_RPARENTH, "')' after the while condition");
 
 	ast_node_t body = parse_body(parser);
 
@@ -528,8 +547,8 @@ ast_node_t parse_for(parser_t* parser){
 	ast_node_t for_node = init_node(AST_FOR);
 	set_position(&for_node, current_token(parser));
 
-	consume_token(parser, TOK_FOR, "expected 'for'.");
-	consume_token(parser, TOK_LPARENTH, "expected '(' after 'for'.");
+	consume_token(parser, TOK_FOR, "'for'");
+	consume_token(parser, TOK_LPARENTH, "'(' after 'for'");
 
 	ast_node_t* init = NULL;
 	ast_node_t* condition = NULL;
@@ -549,7 +568,7 @@ ast_node_t parse_for(parser_t* parser){
 
 		}
 
-		consume_token(parser, TOK_SEMI, "expected ';' after the for initializer.");
+		consume_token(parser, TOK_SEMI, "';' after the for initializer");
 
 	}
 
@@ -559,7 +578,7 @@ ast_node_t parse_for(parser_t* parser){
 
 	}
 
-	consume_token(parser, TOK_SEMI, "expected ';' after the for condition.");
+	consume_token(parser, TOK_SEMI, "';' after the for condition");
 
 	if(!check_token(parser, TOK_RPARENTH)){
 
@@ -567,7 +586,7 @@ ast_node_t parse_for(parser_t* parser){
 
 	}
 
-	consume_token(parser, TOK_RPARENTH, "expected ')' after the for clauses.");
+	consume_token(parser, TOK_RPARENTH, "')' after the for clauses");
 
 	ast_node_t body = parse_body(parser);
 
@@ -585,6 +604,13 @@ ast_node_t parse_body(parser_t* parser){
 	if(check_token(parser, TOK_LBRACE)){
 
 		return parse_block_node(parser);
+
+	}
+
+	if(check_token(parser, TOK_RBRACE) || check_token(parser, TOK_EOF)){
+
+		expected(parser, "a statement");
+		return init_error_node();
 
 	}
 
@@ -614,7 +640,7 @@ static ast_node_t parse_empty_statement(parser_t* parser){
 	set_position(&block_node, current_token(parser));
 	block_node.as.block = (block_t){init_vector_tree()};
 
-	consume_token(parser, TOK_SEMI, "expected ';'.");
+	consume_token(parser, TOK_SEMI, "';'");
 
 	return block_node;
 
@@ -625,24 +651,50 @@ static ast_node_t parse_empty_statement(parser_t* parser){
 static ast_node_t parse_stray_else(parser_t* parser){
 
 	syntax_error(parser, "'else' without a matching 'if'.");
-	pop_token_node(&parser->curr);
+	advance(parser);
 
 	return parse_statement(parser);
 
 }
 
 
-static void expect_semicolon(parser_t* parser){
+//statement_kind names the statement for the error, e.g. "the declaration"
+static void expect_semicolon(parser_t* parser, const char* statement_kind){
 
 	if(check_token(parser, TOK_SEMI)){
 
-		pop_token_node(&parser->curr);
+		advance(parser);
+		recovered(parser);
 
 	}
 	else{
 
-		syntax_error(parser, "expected ';' at end of statement.");
-		synchronize(parser);
+		char what[64];
+		snprintf(what, sizeof(what), "';' after %s", statement_kind);
+
+		//a ';' forgotten at the end of a line of an otherwise fine statement: point
+		//at the end of that line, and keep the next line, which is a new statement.
+		//(After another error, skip instead: the statement may have consumed nothing.)
+		bool next_line = current_token(parser)->line > parser->previous_line;
+
+		if(next_line && !parser->panic && current_token(parser)->type != TOK_ERROR){
+
+			char found[MAX_TOKEN_LENGTH + 16];
+			describe_token(current_token(parser), found, sizeof(found));
+
+			char message[MAX_TOKEN_LENGTH + 160];
+			snprintf(message, sizeof(message), "expected %s, found %s on the next line.", what, found);
+
+			syntax_error_at(parser, parser->previous_line, parser->previous_end_column, message);
+			recovered(parser);
+
+		}
+		else{
+
+			expected(parser, what);
+			synchronize(parser);
+
+		}
 
 	}
 
@@ -842,7 +894,7 @@ ast_node_t parse_unary(parser_t* parser){
 		int column = op_token->column;
 		unary_op_t op = (op_token->type == TOK_MINUS) ? UNOP_NEGATE : UNOP_NOT;
 
-		pop_token_node(&parser->curr);
+		advance(parser);
 
 		ast_node_t operand = parse_unary(parser);
 
@@ -866,11 +918,13 @@ ast_node_t parse_primary_node(parser_t* parser){
 
 	if(check_token(parser, TOK_LPARENTH)){
 
-		pop_token_node(&parser->curr);
+		advance(parser);
 
 		ast_node_t inner = parse_expression(parser);
 
-		consume_token(parser, TOK_RPARENTH, "expected ')' to close expression.");
+		char what[64];
+		snprintf(what, sizeof(what), "')' to close the '(' at (%d, %d)", line, column);
+		consume_token(parser, TOK_RPARENTH, what);
 
 		return inner;
 
@@ -890,7 +944,9 @@ ast_node_t parse_primary_node(parser_t* parser){
 
 			}
 
-			consume_token(parser, TOK_RPARENTH, "expected ')' to close expression.");
+			char what[MAX_TOKEN_LENGTH + 64];
+			snprintf(what, sizeof(what), "')' after the arguments to '%s'", name);
+			consume_token(parser, TOK_RPARENTH, what);
 		}
 		else{
 
@@ -904,8 +960,9 @@ ast_node_t parse_primary_node(parser_t* parser){
 
 		if(!in_range){
 
-			parser->error_count++;
-			fprintf(stderr, "Syntax error (%d, %d): integer literal '%s' is too large (the maximum is %d).\n", line, column, name, INT_MAX);
+			char message[MAX_TOKEN_LENGTH + 64];
+			snprintf(message, sizeof(message), "integer literal '%s' is too large (the maximum is %d).", name, INT_MAX);
+			syntax_error_at(parser, line, column, message);
 			free(name);
 			return init_error_node();
 
@@ -914,16 +971,17 @@ ast_node_t parse_primary_node(parser_t* parser){
 		primary = parse_primary_literal(name);
 		free(name);
 	}
-	else if(match_token(parser, 1, TOK_ERROR)){
+	else if(check_token(parser, TOK_ERROR)){
 
 		//the lexer has already reported this token (e.g. a constant that is too long)
+		skip_lexer_error(parser);
 		free(name);
 		return init_error_node();
 
 	}
 	else{
 
-		syntax_error(parser, "expected primary to close expression.");
+		expected(parser, "an expression");
 		free(name);
 		
 		return init_error_node();
@@ -1004,7 +1062,7 @@ static bool match_operator(parser_t* parser, const operator_entry_t* operators, 
 			}
 
 			*op = operators[i].op;
-			pop_token_node(&parser->curr);
+			advance(parser);
 			return true;
 
 		}
@@ -1052,6 +1110,18 @@ token_t* current_token(parser_t* parser){
 }
 
 
+//consumes the current token
+void advance(parser_t* parser){
+
+	token_t* token = current_token(parser);
+
+	parser->previous_line = token->line;
+	parser->previous_end_column = token->column + (int)strlen(token->string);
+	pop_token_node(&parser->curr);
+
+}
+
+
 bool check_token(parser_t* parser, token_type_t type){
 
 	if(parser == NULL || parser->curr == NULL || parser->curr->token == NULL){
@@ -1079,7 +1149,7 @@ bool match_token(parser_t* parser, int n, ...){
 
 		if(check_token(parser, token_type)){
 
-			pop_token_node(&parser->curr);
+			advance(parser);
 			va_end(args);
 			return true;
 
@@ -1095,35 +1165,85 @@ bool match_token(parser_t* parser, int n, ...){
 }
 
 
-void consume_token(parser_t* parser, token_type_t type, char* error_message){
+//pops the current token if it has the given type. Otherwise reports
+//"expected <expected_what>, found <current token>." and pops nothing.
+bool consume_token(parser_t* parser, token_type_t type, const char* expected_what){
 
 	if(!check_token(parser, type)){
 
-		syntax_error(parser, error_message);
+		expected(parser, expected_what);
+		return false;
+
+	}
+
+	advance(parser);
+	return true;
+
+}
+
+
+//describes a token for an error message: 'x', or "end of file"
+static void describe_token(token_t* token, char* buffer, size_t size){
+
+	if(token->type == TOK_EOF){
+
+		snprintf(buffer, size, "end of file");
 
 	}
 	else{
 
-		pop_token_node(&parser->curr);
+		snprintf(buffer, size, "'%s'", token->string);
 
 	}
 
 }
 
 
-//reports an error at the current token
+//reports "expected <expected_what>, found <current token>." at the current token
+void expected(parser_t* parser, const char* expected_what){
+
+	char found[MAX_TOKEN_LENGTH + 16];
+	describe_token(current_token(parser), found, sizeof(found));
+
+	char message[2 * MAX_TOKEN_LENGTH + 256];
+	snprintf(message, sizeof(message), "expected %s, found %s.", expected_what, found);
+
+	syntax_error(parser, message);
+
+}
+
+
+//reports an error at the current token. If the current token is one the lexer
+//already rejected, the lexer's error stands for this one.
 void syntax_error(parser_t* parser, const char* error_message){
 
-	parser->error_count++;
+	token_t* token = current_token(parser);
 
-	if(parser->curr == NULL || parser->curr->token == NULL){
+	if(token->type == TOK_ERROR){
 
-		fprintf(stderr, "Syntax error: %s\n", error_message);
+		parser->panic = true;
 		return;
 
 	}
 
-	fprintf(stderr, "Syntax error (%d, %d): %s\n", current_token(parser)->line, current_token(parser)->column, error_message);
+	syntax_error_at(parser, token->line, token->column, error_message);
+
+}
+
+
+//reports an error at a given position, unless an earlier error hasn't been recovered from yet
+void syntax_error_at(parser_t* parser, int line, int column, const char* error_message){
+
+	if(parser->panic){
+
+		return;
+
+	}
+
+	parser->panic = true;
+	parser->error_count++;
+
+	fprintf(stderr, "Syntax error (%d, %d): %s\n", line, column, error_message);
 
 }
 
@@ -1139,6 +1259,23 @@ void not_supported(parser_t* parser, const char* feature){
 }
 
 
+//pops a token the lexer rejected (and already reported), so errors caused by it stay quiet
+static void skip_lexer_error(parser_t* parser){
+
+	parser->panic = true;
+	advance(parser);
+
+}
+
+
+//the parser is back at a known point, so the next error is a new mistake
+static void recovered(parser_t* parser){
+
+	parser->panic = false;
+
+}
+
+
 //after a broken statement, skip tokens until just after the next ';', or until
 //a token that starts a statement or closes the block (those are not consumed)
 void synchronize(parser_t* parser){
@@ -1148,7 +1285,8 @@ void synchronize(parser_t* parser){
 		switch(current_token(parser)->type){
 
 			case TOK_SEMI:
-				pop_token_node(&parser->curr);
+				advance(parser);
+				recovered(parser);
 				return;
 			case TOK_RBRACE:
 			case TOK_INT_TYPE:
@@ -1156,9 +1294,10 @@ void synchronize(parser_t* parser){
 			case TOK_IF:
 			case TOK_WHILE:
 			case TOK_FOR:
+				recovered(parser);
 				return;
 			default:
-				pop_token_node(&parser->curr);
+				advance(parser);
 				break;
 		}
 
@@ -1200,21 +1339,33 @@ static void skip_to_closing_paren(parser_t* parser){
 
 		}
 
-		pop_token_node(&parser->curr);
+		advance(parser);
 
 	}
 
 }
 
 
-//skip tokens that are outside any function, up to the next "int" that isn't inside braces
+//true if the current tokens are "int" IDENTIFIER "(", the start of a function
+static bool at_function_start(parser_t* parser){
+
+	token_stack_node_t* name = parser->curr->next;
+
+	return check_token(parser, TOK_INT_TYPE)
+		&& name != NULL && name->token->type == TOK_IDENTIFIER
+		&& name->next != NULL && name->next->token->type == TOK_LPARENTH;
+
+}
+
+
+//skip tokens that are outside any function, up to the next function start that isn't inside braces
 static void skip_to_next_function(parser_t* parser){
 
 	int depth = 0;
 
 	while(!check_token(parser, TOK_EOF)){
 
-		if(depth == 0 && check_token(parser, TOK_INT_TYPE)){
+		if(depth == 0 && at_function_start(parser)){
 
 			return;
 
@@ -1231,7 +1382,7 @@ static void skip_to_next_function(parser_t* parser){
 
 		}
 
-		pop_token_node(&parser->curr);
+		advance(parser);
 
 	}
 

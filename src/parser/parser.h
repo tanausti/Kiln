@@ -17,6 +17,16 @@ typedef struct parser {
 	// syntax errors (and lexer errors) found so far
 	int error_count;
 
+	// set by an error and cleared at the next safe point (a ';' that ends a
+	// statement, a '}', or the start of a function). While it is set, further
+	// errors are not reported, so one mistake gives one error.
+	bool panic;
+
+	// where the last token consumed ends (the column just after it), to point at
+	// the end of a line when its ';' is missing
+	int previous_line;
+	int previous_end_column;
+
 } parser_t;
 
 
@@ -63,9 +73,12 @@ int str_to_int(char* str);
 // token helpers
 token_t* current_token(parser_t* parser);
 bool check_token(parser_t* parser, token_type_t type);
+void advance(parser_t* parser);
 bool match_token(parser_t* parser, int n, ...);
-void consume_token(parser_t* parser, token_type_t type, char* error_message);
+bool consume_token(parser_t* parser, token_type_t type, const char* expected_what);
 void syntax_error(parser_t* parser, const char* error_message);
+void syntax_error_at(parser_t* parser, int line, int column, const char* error_message);
+void expected(parser_t* parser, const char* expected_what);
 void not_supported(parser_t* parser, const char* feature);
 void synchronize(parser_t* parser);
 
